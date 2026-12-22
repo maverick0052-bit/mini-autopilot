@@ -1,0 +1,10 @@
+data/
+runs/
+*.pt
+*.pth
+*.mp4
+!docs/**/*.png
+__pycache__/
+.venv/
+.env
+.pytest_cache/

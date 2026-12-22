@@ -1,0 +1,60 @@
+"""Paint the road on a dashcam video: python -m autopilot.paint my_drive.mp4 --run runs/baseline"""
+import argparse
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+
+from .data import SIZE, to_tensor
+from .model import load
+
+# Bright colours for the screen (BGR): road, lane, undrivable, movable, my_car. Black means "do not paint".
+SCREEN = np.array([[200, 120, 0], [0, 0, 255], [0, 0, 0], [0, 220, 80], [0, 0, 0]], np.uint8)
+
+
+@torch.inference_mode()
+def paint(model, device, frame_bgr):
+    rgb = cv2.cvtColor(cv2.resize(frame_bgr, SIZE, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
+    classes = model(to_tensor(rgb)[None].to(device)).argmax(1)[0].byte().cpu().numpy()
+    colour = SCREEN[cv2.resize(classes, frame_bgr.shape[1::-1], interpolation=cv2.INTER_NEAREST)]
+    mixed = cv2.addWeighted(frame_bgr, 0.5, colour, 0.5, 0)
+    return np.where(colour.any(-1, keepdims=True), mixed, frame_bgr)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("video")
+    p.add_argument("--run", default="runs/baseline")
+    p.add_argument("--out", help="default: <video name>_painted.mp4")
+    p.add_argument("--show", action="store_true", help="show the result in a window while it runs")
+    a = p.parse_args()
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = load(Path(a.run) / "last.pt", device)
+    video = cv2.VideoCapture(a.video)
+    if not video.isOpened():
+        raise SystemExit(f"Cannot open video {a.video}")
+    size = int(video.get(3)), int(video.get(4))
+    out = a.out or str(Path(a.video).with_name(Path(a.video).stem + "_painted.mp4"))
+    writer = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), video.get(cv2.CAP_PROP_FPS) or 20, size)
+    frames, began = 0, time.time()
+    while True:
+        ok, frame = video.read()
+        if not ok:
+            break
+        painted = paint(model, device, frame)
+        writer.write(painted)
+        frames += 1
+        if a.show:
+            cv2.imshow("mini-autopilot (press q to stop)", painted)
+            if cv2.waitKey(1) == ord("q"):
+                break
+    writer.release()
+    if not frames:
+        raise SystemExit(f"No frames in {a.video}")
+    print(f"{frames} frames, {frames / (time.time() - began):.1f} frames per second, saved to {out}")
+
+
+if __name__ == "__main__":
+    main()
