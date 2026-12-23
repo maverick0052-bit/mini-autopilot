@@ -3,7 +3,6 @@ runs/
 *.pt
 *.pth
 *.mp4
-!docs/**/*.mp4
 !docs/**/*.png
 __pycache__/
 .venv/

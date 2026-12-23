@@ -4,8 +4,6 @@ A small network looks at a dashcam photo and gives each pixel a class: road, lan
 
 This is a learning project. Do not use it to control a car.
 
-Watch the [before-and-after video](docs/results/demo.mp4). It shows random test photos for each condition, and then the photos with the lowest road score.
-
 ## Set up
 
 1. Install Python 3.12 or 3.13 and git.
@@ -27,7 +25,7 @@ Watch the [before-and-after video](docs/results/demo.mp4). It shows random test 
 | Paint a video | `python -m autopilot.paint my_drive.mp4 --show` |
 | Make a before-and-after video from test photos | `python -m autopilot.demo` |
 
-`paint` and `demo` use the model in `runs/exposure`, so train that model first. `demo` also needs its scores.
+`paint` and `demo` use the model in `runs/exposure`, so train that model first. `demo` also needs its scores. The video shows random test photos for each condition, and then the photos with the lowest road score. Cover number plates and faces before you share it.
 
 If training stops, run the same command again. It continues from the last finished epoch.
 
