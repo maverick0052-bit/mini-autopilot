@@ -4,22 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mini-autopilot</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%231b1d1e' d='M0 0h32v32H0z'/><path fill='%233987e5' d='M12 6h8l9 22H3z'/><path fill='%23fff' d='M15 8h2l.5 5h-3zM14 17h4l1 9h-6z'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%231d1d1d' d='M0 0h32v32H0z'/><path fill='%233987e5' d='M12 6h8l9 22H3z'/><path fill='%23fff' d='M15 8h2l.5 5h-3zM14 17h4l1 9h-6z'/></svg>">
 <link rel="preload" href="fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="hero" id="top">
-  <canvas id="road" aria-hidden="true"></canvas>
+  <canvas id="road" role="img" aria-label="Night traffic on a highway, painted by the model"></canvas>
   <nav>
     <a class="name" href="#top">mini-autopilot</a>
     <a href="#tool">Try it</a>
     <a href="#scores">How good it is</a>
   </nav>
   <div class="intro">
-    <h1>See your drive the way a small network sees it</h1>
-    <p>Drop a dashcam photo or video. The network paints the road, the lane lines and the vehicles.</p>
+    <h1>See what a road model sees in your drive</h1>
+    <p>Drop a dashcam photo or video here. The model finds the road, the lane lines and the vehicles, and paints them.</p>
     <div class="actions">
       <button class="main pick">Choose a photo or video</button>
       <a class="button" href="#tool">Look at an example</a>
@@ -30,65 +30,87 @@
 <main>
 <section id="tool" aria-label="Painted drive">
   <div class="stagebar">
-    <h2 id="title">Dry road by day</h2>
-    <p id="status" role="status">Starting the model</p>
+    <div>
+      <h2 id="title">Dry road by day</h2>
+      <p id="status" role="status">Starting the model</p>
+    </div>
+    <div class="examples" id="examples" role="group" aria-label="Example photos"></div>
     <button id="save">Save picture</button>
     <button class="pick">Open another</button>
   </div>
 
   <div class="work">
-    <div class="stage" id="stage">
-      <canvas id="view" aria-label="Your photo or video with the painted classes"></canvas>
-      <input id="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="Move the line between the original and the painted side">
-      <div id="handle" aria-hidden="true"></div>
-      <output id="tag" hidden></output>
+    <div class="screen" id="screen">
+      <div class="stage" id="stage" data-mode="0">
+        <canvas id="view" role="img" aria-label="Your photo or video with the painted classes"></canvas>
+        <input id="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="Move the line between the two sides">
+        <div id="handle" aria-hidden="true"></div>
+        <span class="side" id="leftName">Not painted</span>
+        <span class="side right" id="rightName">Painted</span>
+        <output id="tag" hidden></output>
+      </div>
     </div>
+    <figure class="scene">
+      <canvas id="scene" tabindex="0" role="img" aria-label="The road in 3D. Drag it or use the arrow keys to turn it."></canvas>
+      <figcaption><span id="found">Drag to turn</span>
+        <span class="views" id="views" role="group" aria-label="3D view"><button data-view="behind" aria-pressed="true">Behind</button><button data-view="side" aria-pressed="false">Side</button><button data-view="above" aria-pressed="false">Above</button></span>
+      </figcaption>
+    </figure>
+  </div>
 
-    <div class="player" id="player" hidden>
-      <button id="play">Play</button>
+  <div class="player" id="player" hidden>
+    <button id="play">Play</button>
+    <div class="track">
+      <svg id="doubtBars" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"></svg>
       <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video">
-      <span id="time">0:00</span>
     </div>
+    <span id="time">0:00</span>
+    <button id="worst" disabled>Go to the least sure moment</button>
+  </div>
 
-    <div class="controls">
+  <div class="controls">
+    <div>
       <fieldset class="choice" id="mode">
         <legend>View</legend>
         <label><input type="radio" name="mode" value="0" checked><span>Split</span></label>
         <label><input type="radio" name="mode" value="1"><span>Headlights</span></label>
         <label><input type="radio" name="mode" value="2"><span>All</span></label>
       </fieldset>
-
-      <fieldset class="classes" id="classes">
-        <legend>Painted in this frame</legend>
-        <label><input type="checkbox" value="0" checked><i class="road"></i><span>Road</span><output>0%</output></label>
-        <label><input type="checkbox" value="1" checked><i class="lane"></i><span>Lane lines</span><output>0%</output></label>
-        <label><input type="checkbox" value="2" checked><i class="car"></i><span>Vehicles, people</span><output>0%</output></label>
-        <label><input type="checkbox" value="3"><i class="doubt"></i><span>Where it is unsure</span><output>0%</output></label>
+      <fieldset class="choice" id="left" hidden>
+        <legend>Left side of the split</legend>
+        <label><input type="radio" name="left" value="0" checked><span>Not painted</span></label>
+        <label><input type="radio" name="left" value="1"><span>First model</span></label>
+        <p id="versus">The first model never practised with sudden light changes.</p>
       </fieldset>
-
-      <div class="light">
-        <label for="light">Light</label><output id="lightText" for="light">As filmed</output>
-        <input id="light" type="range" min="-4" max="3" step="0.25" value="0" list="stops">
-        <datalist id="stops"><option value="-4"><option value="0"><option value="3"></datalist>
-        <div class="ends"><span>16x darker</span><span>8x brighter</span></div>
-      </div>
-
-      <fieldset class="choice" id="models" hidden>
-        <legend>Model</legend>
-        <label><input type="radio" name="model" value="exposure" checked><span>Final</span></label>
-        <label><input type="radio" name="model" value="baseline"><span>First try</span></label>
-        <p>The final model practised with sudden light changes. The first try did not.</p>
-      </fieldset>
+      <button id="full">Full screen</button>
     </div>
 
-    <figure class="above">
-      <canvas id="bird" aria-label="The road seen from above"></canvas>
-      <svg viewBox="0 0 40 74" aria-hidden="true"><path d="M8 6Q20-2 32 6l3 14v44q-2 8-15 8T5 64V20z"/><path class="glass" d="M9 24q11-6 22 0l-2 9H11zM11 56h18l1 6H10z"/></svg>
-      <figcaption>From above (estimate)</figcaption>
-    </figure>
-  </div>
+    <fieldset class="classes" id="classes">
+      <legend>Painted in this frame</legend>
+      <label><input type="checkbox" value="0" checked><i class="road"></i><span>Road</span><output>0%</output></label>
+      <label><input type="checkbox" value="1" checked><i class="lane"></i><span>Lane lines</span><output>0%</output></label>
+      <label><input type="checkbox" value="2" checked><i class="car"></i><span>Vehicles, people</span><output>0%</output></label>
+      <label><input type="checkbox" value="3"><i class="doubt"></i><span>Where it is unsure</span><output>0%</output></label>
+    </fieldset>
 
-  <div class="examples" id="examples" role="group" aria-label="Example photos"></div>
+    <fieldset class="weather" id="weather">
+      <legend>Make it harder</legend>
+      <label for="light">Light</label><output id="lightText" for="light">As filmed</output>
+      <input id="light" type="range" min="-4" max="3" step="0.25" value="0">
+      <label for="fog">Fog</label><output id="fogText" for="fog">None</output>
+      <input id="fog" type="range" min="0" max="1" step="0.05" value="0">
+      <label for="rain">Rain on the glass</label><output id="rainText" for="rain">None</output>
+      <input id="rain" type="range" min="0" max="1" step="0.05" value="0">
+    </fieldset>
+
+    <div class="limits">
+      <h3>What breaks it</h3>
+      <p id="limitsText">The test makes this frame darker, brighter, foggier and wetter in steps. It counts how much of the paint stays.</p>
+      <div id="limits" role="group" aria-label="Paint that stays in each test"></div>
+      <button id="test">Test this frame</button>
+    </div>
+  </div>
+  <p class="hint">Light, fog and rain are added by computer. The 3D road is an estimate from one flat picture, with a line every 10 metres. Keys: 1, 2 and 3 change the view, F opens full screen, Space plays a video.</p>
 </section>
 
 <section id="scores">
@@ -99,7 +121,7 @@
   <div class="shock">
     <div>
       <h2>Practice in bad light keeps it steady</h2>
-      <p>We made 300 bright photos darker and brighter by computer, then scored both models. Move the light slider above and the marker here moves with it.</p>
+      <p>We made 300 bright photos darker and brighter by computer, then scored both models. Drag across the chart to change the light in your picture.</p>
       <fieldset class="choice" id="shockClass">
         <legend>Score for</legend>
         <label><input type="radio" name="shock" value="road"><span>Road</span></label>
@@ -115,10 +137,11 @@
 
 <footer>
   <p>This is a learning project. Do not use it to control a car.</p>
-  <p>The model runs on this computer, and your files stay on it. The example photos are from <a href="https://github.com/commaai/comma10k">comma10k</a>.</p>
+  <p>The model runs on this computer, and your files stay on it. The example photos are from <a href="https://github.com/commaai/comma10k">comma10k</a>. The night traffic photo is from <a href="https://unsplash.com/photos/cars-on-road-during-night-time-A_UQ1uCB3EE">Unsplash</a>, with covered number plates.</p>
 </footer>
 
 <div id="drop" hidden><p>Let go to paint it</p></div>
+<canvas id="lab" width="512" height="384" hidden></canvas>
 <input id="file" type="file" accept="image/*,video/*" hidden>
 <script src="app.js" type="module"></script>
 </body>

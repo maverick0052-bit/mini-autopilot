@@ -20,12 +20,14 @@ Drop a dashcam photo or video on a page and see it painted. The page runs on you
 2. On Windows, open `start_page.bat`. On other systems, run `python -m autopilot.web`.
 3. Drop a photo or a video on the page.
 
-![The page with a painted tunnel photo](docs/results/page.png)
+![The page with a painted photo of rain at night](docs/results/page.png)
 
-- **View:** split the picture into original and painted, or light it with the pointer.
+- **View:** split the picture into not painted and painted, light it with the pointer, or paint all of it. The left side can also show the first model.
+- **3D road:** drag it to turn it. It is an estimate: it uses a flat road and the lens and height of the comma10k cameras. The vehicle shapes are models.
 - **Where it is unsure:** stripes show each pixel with a probability below 80% for its class.
-- **Light:** make the photo up to 16 times darker or 8 times brighter, and the model paints it again.
-- **From above:** an estimate. It uses a flat road and the lens and height of the comma10k cameras.
+- **Make it harder:** change the light, or add fog and rain on the glass by computer. The model then paints the changed picture.
+- **What breaks it:** the test makes the frame darker, brighter, foggier and wetter in steps. It counts the painted pixels that keep their class.
+- **Least sure moment:** bars above the video position show where the model was unsure.
 
 A video plays in real time, so the page can skip frames. To paint each frame, use `autopilot.paint`.
 
