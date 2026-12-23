@@ -48,6 +48,7 @@ def main():
     print(f"{len(names)} photos, device {device}, start at epoch {start + 1} of {a.epochs}", flush=True)
 
     for epoch in range(start, a.epochs):
+        torch.manual_seed(epoch)  # a resumed run gets a new photo order, not the order of epoch 1
         model.train()
         total, began = 0.0, time.time()
         for image, mask, _ in loader:

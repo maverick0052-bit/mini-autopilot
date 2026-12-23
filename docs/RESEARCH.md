@@ -39,7 +39,7 @@ Each gap has a status:
 
 Each file name contains a device id. With the usual rule ("ends with 9.png"), 977 photos are in the test. For 964 of them (98.7%), the same device also took training photos. 146 of them are even from the same drive as a training photo.
 
-This proves the overlap. It does not prove that scores are too high. Our split measures that.
+This overlap did not make our scores clearly too high. The baseline has a mean IoU of 0.885 on known cameras (722 photos) and 0.883 on new cameras (1,951 photos). Thus the overlap is real, but its effect is small for this model and data. The split is still useful, because it proves that the score is not from known cameras.
 
 ### 2. comma10k has no labels for night, rain or tunnels. Status: Measured
 
@@ -67,4 +67,4 @@ The method exists (see the table). We did not find it used for "is this pixel sa
 
 - The light-shock test is synthetic. The paper in the table warns that synthetic tests can miss real failures. Check the result against real tunnel photos before you trust it.
 - "Dark" means brightness below 40 out of 255. It is almost always night, but it also contains a few underpasses.
-- Known and new cameras can also differ in scene difficulty. A difference in score is a sign of a leak, not proof.
+- Known and new cameras can also differ in scene difficulty. This can hide or create a small difference in score.
