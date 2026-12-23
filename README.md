@@ -25,7 +25,9 @@ This is a learning project. Do not use it to control a car.
 | Paint a video | `python -m autopilot.paint my_drive.mp4 --show` |
 | Paint a video, and miss fewer vehicles | `python -m autopilot.paint my_drive.mp4 --more-vehicles` |
 | Write the distance ahead on a video | `python -m autopilot.distance my_drive.mp4 --height 1.2` |
+| Draw a suggested path on a video | `python -m autopilot.steer my_drive.mp4 --height 1.2` |
 | Test the distance | `python -m autopilot.check_distance` |
+| Test the path | `python -m autopilot.check_path` |
 | Count missed vehicles | `python -m autopilot.check_vehicles` |
 | Make a before-and-after video from test photos | `python -m autopilot.demo` |
 
@@ -110,6 +112,22 @@ There is no proven gain at night, in rain or in tunnels. Lane lines on all new c
 - One constant, the 0.2 m bumper height, comes from 47 other KITTI drives.
 - KITTI gives the exact camera position. For your video, the horizon comes from the lane lines. On five [comma.ai videos](https://github.com/commaai/calib_challenge) with a known camera direction, it was 1 to 6 pixels wrong in a frame of 874 pixels. A wrong horizon, a hill or a wrong camera height makes the distance less accurate.
 - It looks straight ahead. In a curve it can measure a vehicle in a different lane.
+
+**Suggested path.** `autopilot.steer` draws a path that follows the lane lines and road edges, up to 20 m ahead. It is only a drawing. We compared it with the path that a real driver took in 32 [KITTI](https://www.cvlibs.net/datasets/kitti/raw_data.php) drives (GPS, Germany, by day). It drew a path in 981 of 1103 photos. In 855 of these, the driver continued for 30 m, so we could compare them. The constants come from 15 other drives. "Straight on" always points straight ahead. A bend is a place where the driver was 1 m or more to the side after 30 m.
+
+| Place | Photos | Distance | Median error, path | Median error, straight on | More than 1 m wrong, path | More than 1 m wrong, straight on |
+|---|---|---|---|---|---|---|
+| Bend | 238 | 10 m | 0.16 m | 0.25 m | 8% | 11% |
+| Bend | 238 | 20 m | 0.47 m | 0.94 m | 24% | 47% |
+| Bend | 238 | 30 m | 1.12 m | 2.30 m | 55% | 100% |
+| Straight | 617 | 10 m | 0.08 m | 0.05 m | 0% | 0% |
+| Straight | 617 | 20 m | 0.19 m | 0.14 m | 4% | 0% |
+| Straight | 617 | 30 m | 0.33 m | 0.26 m | 12% | 0% |
+
+- In bends, the path cuts the error at 20 m and 30 m by about half, but it is slightly worse on straight roads.
+- It does not know the route. It is wrong when the driver turns at a junction or changes lanes, and it often draws no path there.
+- It does not stop for vehicles, people or traffic lights.
+- To repeat the test, put the KITTI raw calibration files and synced drives in `data/kitti_raw/<date>/`.
 
 **Fewer missed vehicles.** By default, a pixel gets its most probable class. `--more-vehicles` also accepts a vehicle when the model is only 20% sure. We set this limit on dark photos from other cameras, then tested it on the new cameras. "Missed" counts connected vehicle or person areas of 50 pixels or more, at 512 x 384.
 

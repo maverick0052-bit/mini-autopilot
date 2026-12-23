@@ -10,6 +10,7 @@ from autopilot.demo import choose
 from autopilot.distance import Camera, crossings, distance_ahead, label
 from autopilot.evaluate import LABELS, condition_groups, confusion, iou
 from autopilot.paint import classify
+from autopilot.steer import draw_path, path_ahead
 from autopilot.train import HARD, photo_weights
 
 NAME = "0003_97a4ec76e41e8853_2018-09-29--22-46-37_5_585.png"
@@ -110,3 +111,19 @@ def test_more_vehicles_lowers_the_limit():
     frame = np.zeros((384, 512, 3), np.uint8)
     assert classify(lambda x: scores.T[None, :, :, None], "cpu", frame).ravel().tolist() == [0, 0]
     assert classify(lambda x: scores.T[None, :, :, None], "cpu", frame, True).ravel().tolist() == [3, 0]
+
+
+def test_path_follows_a_bend():
+    camera = Camera(focal=400, height=1.2, horizon=180, centre=256)
+    classes = np.full((384, 512), 2, np.uint8)
+    assert path_ahead(classes, camera) is None
+    for row in range(190, 384):  # a road that bends to the right, 3.5 m wide, with a line at each side
+        z = 480 / (row + 0.5 - 180)
+        left, right = (256 + 400 * (side + 0.005 * z**2) / z for side in (-1.75, 1.75))
+        classes[row, max(round(left), 0) : max(round(right), 0)] = 0
+        for x in (left, right):
+            classes[row, max(round(x) - 2, 0) : max(round(x) + 2, 0)] = 1
+    a, b = path_ahead(classes, camera)
+    assert abs(a * 20 + b * 400 - 2) < 0.3
+    drawn = draw_path(np.zeros((768, 1024, 3), np.uint8), (a, b), camera)
+    assert drawn[500:].any() and not drawn[:400].any()

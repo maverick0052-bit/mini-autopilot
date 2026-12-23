@@ -66,7 +66,7 @@ def frames(path):
         yield frame
 
 
-def main():
+def camera_options(out):
     p = argparse.ArgumentParser()
     p.add_argument("video")
     p.add_argument("--height", type=float, required=True, help="metres from the road to the camera")
@@ -74,13 +74,15 @@ def main():
     p.add_argument("--horizon", type=float,
                    help="part of the frame height (0 = top), for a camera that points straight ahead; default: from lane lines")
     p.add_argument("--run", default="runs/exposure")
-    p.add_argument("--out", help="default: <video name>_distance.mp4")
+    p.add_argument("--out", help=f"default: <video name>_{out}.mp4")
     a = p.parse_args()
     if a.height <= BUMPER:
         raise SystemExit(f"--height is in metres and must be more than {BUMPER}")
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = load(Path(a.run) / "last.pt", device)
+    a.out = a.out or str(Path(a.video).with_name(f"{Path(a.video).stem}_{out}.mp4"))
+    return a
 
+
+def find_camera(a, model, device):
     if a.horizon is None:
         found = [p for i, f in enumerate(frames(a.video)) if i % 10 == 0 for p in crossings(classify(model, device, f))]
         if len(found) < MIN_CROSSINGS:
@@ -89,24 +91,43 @@ def main():
         print(f"Horizon at {horizon / SIZE[1]:.2f} of the frame height. If this looks wrong, use --horizon.")
     else:
         horizon, centre = a.horizon * SIZE[1], SIZE[0] / 2
-    camera = Camera(SIZE[0] / 2 / np.tan(np.radians(a.fov / 2)), a.height, horizon, centre)
+    return Camera(SIZE[0] / 2 / np.tan(np.radians(a.fov / 2)), a.height, horizon, centre)
 
+
+def save_video(a, draw):
+    """Write the video again, with each frame changed by `draw`."""
     source = cv2.VideoCapture(a.video)
     rate, size = source.get(cv2.CAP_PROP_FPS) or 20, (int(source.get(3)), int(source.get(4)))
-    out = a.out or str(Path(a.video).with_name(Path(a.video).stem + "_distance.mp4"))
-    writer = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), rate, size)
+    writer = cv2.VideoWriter(a.out, cv2.VideoWriter_fourcc(*"mp4v"), rate, size)
     for frame in frames(a.video):
-        classes = classify(model, device, frame)
-        painted, ahead = paint(frame, classes), distance_ahead(classes, camera)
-        if ahead:
-            metres, row = ahead
-            y, middle = int(row * size[1] / SIZE[1]), int(centre * size[0] / SIZE[0])
-            half = int(camera.focal * HALF_PATH / metres * size[0] / SIZE[0])
-            cv2.line(painted, (middle - half, y), (middle + half, y), (255, 255, 255), 3)
-            cv2.putText(painted, label(metres), (middle + half + 8, y), cv2.FONT_HERSHEY_SIMPLEX, size[1] / 700, (255, 255, 255), 2)
-        writer.write(painted)
+        writer.write(draw(frame))
     writer.release()
-    print(f"Saved to {out}")
+    print(f"Saved to {a.out}")
+
+
+def draw_distance(painted, classes, camera):
+    ahead = distance_ahead(classes, camera)
+    if ahead:
+        metres, row = ahead
+        height, width = painted.shape[:2]
+        y, middle = int(row * height / SIZE[1]), int(camera.centre * width / SIZE[0])
+        half = int(camera.focal * HALF_PATH / metres * width / SIZE[0])
+        cv2.line(painted, (middle - half, y), (middle + half, y), (255, 255, 255), 3)
+        cv2.putText(painted, label(metres), (middle + half + 8, y), cv2.FONT_HERSHEY_SIMPLEX, height / 700, (255, 255, 255), 2)
+    return painted
+
+
+def main():
+    a = camera_options("distance")
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = load(Path(a.run) / "last.pt", device)
+    camera = find_camera(a, model, device)
+
+    def draw(frame):
+        classes = classify(model, device, frame)
+        return draw_distance(paint(frame, classes), classes, camera)
+
+    save_video(a, draw)
 
 
 if __name__ == "__main__":

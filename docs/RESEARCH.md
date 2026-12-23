@@ -65,6 +65,7 @@ The method exists (see the table). We did not find it used for "is this pixel sa
 | **Trust light** | Shows green, yellow or red on the video, with a limit set for each condition on separate cameras. | Planned |
 | **Two-camera view** | comma10k `imgs2` has normal and fisheye photos of the same moment. They can be a small, free version of Tesla's camera stitching. | Planned |
 | **Distance ahead** | Gives metres to the vehicle ahead from one camera, with an error for each distance range. The method is known ([a 2026 study](https://pmc.ncbi.nlm.nih.gov/articles/PMC13417391/) uses the same camera geometry). We use it with this small segmentation model, without more training. | Built |
+| **Suggested path** | Draws a path from lane lines and road edges, and compares it with the path of a real driver. | Built |
 
 ## A negative result
 
