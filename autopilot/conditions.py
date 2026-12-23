@@ -9,7 +9,7 @@ from .data import device_of, hour_of, list_images, split_of
 
 # Checked by eye on 84 photos: below 40 is almost always night (a few are underpasses), 85 and up is day.
 # Between the limits, night and shaded day photos mix, so those photos are not in either group.
-# shortcut: brightness cannot find rain or tunnels, replace it when a person has checked the labels.
+# Rain and tunnels are in docs/labels.csv, because brightness cannot find them.
 DARK, BRIGHT = 40, 85
 
 

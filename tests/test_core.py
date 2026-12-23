@@ -1,7 +1,10 @@
+import csv
+
 import numpy as np
 
+from autopilot.compare import change
 from autopilot.data import PALETTE, change_exposure, device_of, hour_of, mask_to_classes, split_of
-from autopilot.evaluate import confusion, iou
+from autopilot.evaluate import LABELS, condition_groups, confusion, iou
 
 NAME = "0003_97a4ec76e41e8853_2018-09-29--22-46-37_5_585.png"
 
@@ -37,3 +40,21 @@ def test_iou():
     pred = np.array([0, 0, 1, 1])
     scores = iou(confusion(pred, true))
     assert np.isclose(scores[0], 2 / 3) and np.isclose(scores[1], 1 / 2) and np.isnan(scores[2])
+
+
+def test_labels_cover_only_new_cameras():
+    with open(LABELS, newline="") as f:
+        names = [r["name"] for r in csv.DictReader(f)]
+    assert len(names) == len(set(names)) == 1951 and {split_of(n) for n in names} == {"test_new"}
+    groups = condition_groups(names)
+    assert sum(groups.values()).max() == 1  # no photo is in two groups
+    for keep in groups.values():
+        assert keep.sum() >= 30 and len({device_of(n) for n, k in zip(names, keep) if k}) >= 10
+
+
+def test_change_between_models():
+    names = [f"0_{d}_x_{i}.png" for i, d in enumerate("aabbcc")]
+    good = np.stack([np.eye(5, dtype=int)] * 6)
+    bad = good + 1
+    assert set(change(good, good, names)["iou_change"]["road"]) == {0.0}
+    assert change(bad, good, names)["iou_change"]["road"][1] > 0

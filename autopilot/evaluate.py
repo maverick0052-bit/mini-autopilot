@@ -1,5 +1,6 @@
 """Score a model: cameras it knows or not, bright or dark photos, and sudden light changes."""
 import argparse
+import csv
 import json
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from .conditions import BRIGHT, DARK, brightness
 from .data import CLASSES, SIZE, Comma10k, change_exposure, device_of, list_images, read_rgb, to_tensor
 from .model import load
 
+LABELS = Path(__file__).parents[1] / "docs" / "labels.csv"
 STOPS = [-4, -3, -2, -1, 0, 1, 2, 3]
 
 
@@ -39,6 +41,14 @@ def summary(matrices, names, rounds=1000):
     score = iou(matrices.sum(0))
     return {"photos": len(names), "cameras": len(groups), "mean_iou": round(float(np.nanmean(score)), 4),
             "iou": {c: [round(float(v), 4) for v in (score[i], low[i], high[i])] for i, c in enumerate(CLASSES)}}
+
+
+def condition_groups(names):
+    """One condition for each photo, so that rain by day and rain at night stay apart. Unclear photos get none."""
+    with open(LABELS, newline="") as f:
+        labels = {r["name"]: r["condition"] for r in csv.DictReader(f)}
+    found = np.array(["tunnel" if "tunnel" in labels[n] else labels[n] for n in names])
+    return {g: found == g for g in ("clear day", "rain", "night", "night rain", "tunnel")}
 
 
 @torch.inference_mode()
@@ -83,7 +93,11 @@ def main():
         matrices = score_split(model, a.data, names, device, a.batch, a.workers)
         light = np.array([brightness(Path(a.data) / "imgs" / n) for n in names])
         result[split] = {"all": summary(matrices, names)}
-        for group, keep in (("bright", light >= BRIGHT), ("dark", light < DARK)):
+        groups = {"bright": light >= BRIGHT, "dark": light < DARK}
+        if split == "test_new":
+            groups |= condition_groups(names)
+            np.savez_compressed(Path(a.run) / "photos.npz", names=names, matrices=matrices)
+        for group, keep in groups.items():
             result[split][group] = summary(matrices[keep], [n for n, k in zip(names, keep) if k])
     # Bright photos from new cameras, taken at even steps through the list.
     day = [n for n, level in zip(names, light) if level >= BRIGHT]
