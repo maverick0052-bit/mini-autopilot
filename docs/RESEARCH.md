@@ -65,6 +65,10 @@ The method exists (see the table). We did not find it used for "is this pixel sa
 | **Trust light** | Shows green, yellow or red on the video, with a limit set for each condition on separate cameras. | Planned |
 | **Two-camera view** | comma10k `imgs2` has normal and fisheye photos of the same moment. They can be a small, free version of Tesla's camera stitching. | Planned |
 
+## A negative result
+
+Dark and wet photos are only 25% of the training photos (1,608 of 6,403). We showed them more often, but this gave no proven gain in any condition, and lane lines became slightly worse. The README has the scores of both runs.
+
 ## Limits
 
 - The light-shock test is synthetic. The paper in the table warns that synthetic tests can miss real failures. On 32 real tunnel photos, training with light changes gives no proven gain: road changes by +0.013, with a 95% range of -0.003 to 0.030.

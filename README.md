@@ -4,6 +4,8 @@ A small network looks at a dashcam photo and gives each pixel a class: road, lan
 
 This is a learning project. Do not use it to control a car.
 
+Watch the [before-and-after video](docs/results/demo.mp4). It shows random test photos for each condition, and then the photos with the lowest road score.
+
 ## Set up
 
 1. Install Python 3.12 or 3.13 and git.
@@ -22,7 +24,10 @@ This is a learning project. Do not use it to control a car.
 | Train with more dark and wet photos | `python -m autopilot.train --out runs/hard --more-hard` |
 | Score | `python -m autopilot.evaluate --run runs/baseline` |
 | Compare two scored models | `python -m autopilot.compare runs/baseline runs/exposure` |
-| Paint a video | `python -m autopilot.paint my_drive.mp4 --run runs/baseline --show` |
+| Paint a video | `python -m autopilot.paint my_drive.mp4 --show` |
+| Make a before-and-after video from test photos | `python -m autopilot.demo` |
+
+`paint` and `demo` use the model in `runs/exposure`, so train that model first. `demo` also needs its scores.
 
 If training stops, run the same command again. It continues from the last finished epoch.
 
@@ -73,6 +78,21 @@ Two models use the same settings: a U-Net with an EfficientNet-B0 encoder, 512 x
 
 Blue is road, red is lane line, green is vehicle or person. Rows 1 to 4 are random test photos. Rows 5 and 6 are failures, selected because the baseline scored lowest on vehicles there: both models miss the truck.
 
+**Final model.** We use `exposure`. It is slightly worse on lane lines, but it is much more stable when the light changes suddenly.
+
+**A try that did not help.** `hard` shows dark and wet photos more often during training: dark 2 times, wet 3 times, dark and wet 6 times ([docs/hard_train.csv](docs/hard_train.csv)). "Dark" here means a mean brightness below 50 of 255. An AI model found the wet photos, and it can have missed some. We trained the normal recipe and this recipe two times each, with different random numbers. Each cell shows both runs.
+
+| Condition | Photos | Road, normal | Road, `hard` | Lane, normal | Lane, `hard` |
+|---|---|---|---|---|---|
+| All new cameras | 1951 | 0.932 / 0.932 | 0.932 / 0.932 | 0.683 / 0.680 | 0.676 / 0.674 |
+| Day, dry | 1326 | 0.941 / 0.941 | 0.941 / 0.941 | 0.685 / 0.682 | 0.676 / 0.674 |
+| Day, rain or wet road | 86 | 0.919 / 0.911 | 0.915 / 0.913 | 0.630 / 0.625 | 0.627 / 0.623 |
+| Night, dry | 407 | 0.919 / 0.918 | 0.920 / 0.919 | 0.705 / 0.702 | 0.700 / 0.697 |
+| Night, rain or wet road | 45 | 0.879 / 0.875 | 0.881 / 0.881 | 0.530 / 0.541 | 0.532 / 0.551 |
+| Tunnel or underpass | 32 | 0.897 / 0.919 | 0.908 / 0.912 | 0.658 / 0.663 | 0.659 / 0.655 |
+
+There is no proven gain at night, in rain or in tunnels. Lane lines on all new cameras became slightly worse in both pairs: -0.007 (-0.011 to -0.003) and -0.006 (-0.008 to -0.004).
+
 **Speed.** `autopilot.paint` runs at about 21.7 frames per second on an RTX 5060 (three runs, 1164 x 874 video, with reading and saving).
 
 What this shows:
@@ -88,7 +108,7 @@ Limits:
 - An AI model labeled the conditions ([docs/labels.csv](docs/labels.csv)). A second look at 96 photos, by the same model, agreed on all but one (wet or dry). No person checked the labels.
 - There are only 45 photos of rain at night and 32 of tunnels or underpasses, so those ranges are wide. Most tunnel photos show a short underpass, not a long tunnel.
 - "Dark" means a mean brightness below 40 of 255, which is mostly night.
-- Each model was trained one time. Small differences can be chance.
-- The `exposure` run stopped after epoch 17 and continued later.
+- `exposure` was trained one time. Two runs of the normal recipe differ by up to 0.02 in road score on the tunnel photos, so small differences can be chance.
+- The `exposure` run stopped after epoch 17 and the `hard` run after epoch 5. Both continued later.
 
 The full scores are in [docs/results](docs/results). The background and sources are in [docs/RESEARCH.md](docs/RESEARCH.md).

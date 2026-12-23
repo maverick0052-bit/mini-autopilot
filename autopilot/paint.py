@@ -1,4 +1,4 @@
-"""Paint the road on a dashcam video: python -m autopilot.paint my_drive.mp4 --run runs/baseline"""
+"""Paint the road on a dashcam video: python -m autopilot.paint my_drive.mp4"""
 import argparse
 import time
 from pathlib import Path
@@ -26,7 +26,7 @@ def paint(model, device, frame_bgr):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("video")
-    p.add_argument("--run", default="runs/baseline")
+    p.add_argument("--run", default="runs/exposure")
     p.add_argument("--out", help="default: <video name>_painted.mp4")
     p.add_argument("--show", action="store_true", help="show the result in a window while it runs")
     a = p.parse_args()

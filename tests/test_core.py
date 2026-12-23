@@ -4,6 +4,7 @@ import numpy as np
 
 from autopilot.compare import change
 from autopilot.data import PALETTE, change_exposure, device_of, hour_of, mask_to_classes, split_of
+from autopilot.demo import choose
 from autopilot.evaluate import LABELS, condition_groups, confusion, iou
 from autopilot.train import HARD, photo_weights
 
@@ -67,3 +68,14 @@ def test_hard_photos_are_training_photos():
     assert {split_of(n) for n in hard} == {"train"}
     names = [next(n for n, c in hard.items() if c == want) for want in ("dark", "wet", "dark wet")]
     assert photo_weights([*names, "not in the list"]) == [2, 3, 6, 1]
+
+
+def test_demo_shows_failures():
+    with open(LABELS, newline="") as f:
+        names = np.array([r["name"] for r in csv.DictReader(f)])
+    matrices = np.stack([np.eye(5, dtype=int) * 20] * len(names))
+    matrices[7] = 0
+    matrices[7, 0, 2] = 100  # all road, all missed
+    picks = choose(names, matrices, 2, np.random.default_rng(0))
+    assert len(picks) == len({i for i, _ in picks}) == 12
+    assert (7, "failure, road score 0.00") in picks
