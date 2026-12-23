@@ -66,4 +66,4 @@ def test_hard_photos_are_training_photos():
         hard = {r["name"]: r["condition"] for r in csv.DictReader(f)}
     assert {split_of(n) for n in hard} == {"train"}
     names = [next(n for n, c in hard.items() if c == want) for want in ("dark", "wet", "dark wet")]
-    assert photo_weights([*names, NAME]) == [2, 3, 6, 1]
+    assert photo_weights([*names, "not in the list"]) == [2, 3, 6, 1]

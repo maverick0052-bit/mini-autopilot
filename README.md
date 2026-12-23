@@ -19,6 +19,7 @@ This is a learning project. Do not use it to control a car.
 | Test the code | `python -m pytest -q` |
 | Train | `python -m autopilot.train --out runs/baseline` |
 | Train with sudden light changes | `python -m autopilot.train --out runs/exposure --exposure-aug` |
+| Train with more dark and wet photos | `python -m autopilot.train --out runs/hard --more-hard` |
 | Score | `python -m autopilot.evaluate --run runs/baseline` |
 | Compare two scored models | `python -m autopilot.compare runs/baseline runs/exposure` |
 | Paint a video | `python -m autopilot.paint my_drive.mp4 --run runs/baseline --show` |
