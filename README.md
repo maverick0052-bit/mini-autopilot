@@ -49,6 +49,9 @@ A video plays in real time, so the page can skip frames. To paint each frame, us
 | Test the distance | `python -m autopilot.check_distance` |
 | Test the path | `python -m autopilot.check_path` |
 | Count missed vehicles | `python -m autopilot.check_vehicles` |
+| Prepare the Indian photos | `python -m autopilot.india prepare` |
+| Teach the model Indian village roads | `python -m autopilot.india train --train-on later --out runs/india-later` |
+| Test a model on Indian roads | `python -m autopilot.india test --run runs/india-later` |
 | Open the drag-and-drop page | `python -m autopilot.web` |
 | Make a before-and-after video from test photos | `python -m autopilot.demo` |
 
@@ -161,6 +164,22 @@ There is no proven gain at night, in rain or in tunnels. Lane lines on all new c
 | Tunnel or underpass | 32 | 12 of 93 | 6 of 93 | 0.12 → 0.22 |
 
 This is an exchange, not a free gain: it misses about half as many vehicles, but it makes about 2 to 3 times as many false areas. A second network, [YOLOX-m](https://github.com/Megvii-BaseDetection/YOLOX), was not a better solution: with it, 172 of 1058 night areas were still missed (198 without it), and false areas went from 0.18 to 0.52 per photo.
+
+**Indian roads.** comma10k has no Indian roads. We used an [open dataset](https://doi.org/10.5281/zenodo.15869374) (Padmasali and Kumar, Manipal Academy of Higher Education, CC BY 4.0) with dashcam photos and road outlines from Karnataka. `exposure` is good on tar roads, but it misses many narrow, dusty village lanes. We trained it for 2000 more steps, and half of each batch was comma10k. We made two models: each one trained on one group of drives, and we tested it on the other group. The two groups are in different places.
+
+| Tested on | Photos | Model | Outlined road found | Photos with less than 80% found |
+|---|---|---|---|---|
+| Later drives, more village lanes | 700 | exposure | 80.2% | 191 |
+| Later drives, more village lanes | 700 | trained on the December drives | 90.3% | 82 |
+| December drives, more main roads | 610 | exposure | 93.1% | 45 |
+| December drives, more main roads | 610 | trained on the later drives | 95.6% | 21 |
+
+- The new models do not find more road only because they paint more of the picture. In the rows of the outline, the part of the painted road that is in the outline did not decrease: 0.733 to 0.736, and 0.606 to 0.622.
+- There is a small loss on the comma10k test with new cameras. Lane lines change by -0.005 and -0.007 IoU, and road by about -0.002. For this reason, `exposure` stays the default model. Use `--run runs/india-later` for Indian roads.
+- All photos come from one dashcam in one region, on 7 days. The photos have no lane line or vehicle labels, no rain and almost no night. We do not know how the model does in other parts of India.
+- The outlines are rough and often show only a part of the road. Read the scores as a comparison of models, not as an exact score.
+- The training, validation and test folders of the dataset contain photos of the same moments. We did not use them. [docs/india.csv](docs/india.csv) has our two groups, without copies.
+- To repeat the test, unpack the dataset in `data/india_source`.
 
 **Speed.** `autopilot.paint` runs at about 21.7 frames per second on an RTX 5060 (three runs, 1164 x 874 video, with reading and saving).
 
