@@ -13,6 +13,7 @@ from autopilot.data import PALETTE, change_exposure, device_of, hour_of, mask_to
 from autopilot.demo import choose
 from autopilot.distance import Camera, crossings, distance_ahead, label
 from autopilot.evaluate import LABELS, condition_groups, confusion, iou
+from autopilot.india import counts, read, teach
 from autopilot.model import UNet
 from autopilot.paint import classify
 from autopilot.steer import draw_path, path_ahead
@@ -154,3 +155,19 @@ def test_page_paints_a_frame(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_india_outline_changes_only_missed_road(tmp_path):
+    road = np.array([[False, False, False], [True, True, True]])
+    classes = np.array([[2, 0, 3], [2, 1, 3]])
+    assert teach(classes, road).tolist() == [[2, 0, 3], [0, 1, 3]]
+    assert counts(np.array([[0, 0, 0], [0, 2, 0]]), np.array([[False] * 3, [True, True, False]])) == (2, 1, 2)
+    photo = np.zeros((600, 600, 3), np.uint8)
+    photo[:, 100:500] = 200  # black bars at both sides
+    for part in ("images", "labels"):
+        (tmp_path / part).mkdir()
+    cv2.imwrite(str(tmp_path / "images" / "a.jpg"), photo)
+    points = "0.1667 0.5 0.5 0.5 0.5 1 0.1667 1"  # the lower left quarter of the photo without bars
+    (tmp_path / "labels" / "a.txt").write_text(f"0 {points}\n")
+    rgb, outline = read(tmp_path, "a.jpg")
+    assert rgb.min() > 150 and outline[200:, :250].all() and not outline[:190].any() and not outline[:, 262:].any()
