@@ -12,6 +12,26 @@ This is a learning project. Do not use it to control a car.
 4. Install the other packages: `pip install -r requirements.txt`
 5. Get the photos (about 7 GB): `git clone --depth 1 https://github.com/commaai/comma10k data/comma10k`
 
+## The page
+
+Drop a dashcam photo or video on a page and see it painted. The page runs on your computer, and your files stay on it.
+
+1. Train the `exposure` model first (see "Use"). To compare both models on the page, train `baseline` too.
+2. On Windows, open `start_page.bat`. On other systems, run `python -m autopilot.web`.
+3. Drop a photo or a video on the page.
+
+![The page with a painted photo of rain by day](docs/results/page.png)
+
+- **The line:** drag it across the picture. The left side is the camera picture, and the right side is painted.
+- **What it finds:** turn each colour on or off. Stripes show each pixel with a probability below 80% for its class.
+- **Can you make it fail?** Add darkness, fog or rain by computer. The model paints the changed picture, and the page shows how many painted pixels keep their class.
+- **How it works:** the picture and each class, one at a time.
+- **Hardest moment:** bars above the position in a video show where the model was unsure.
+
+The fog uses an estimated distance: a flat road and the lens and height of the comma10k cameras.
+
+A video plays in real time, so the page can skip frames. To paint each frame, use `autopilot.paint`.
+
 ## Use
 
 | Step | Command |
@@ -29,6 +49,7 @@ This is a learning project. Do not use it to control a car.
 | Test the distance | `python -m autopilot.check_distance` |
 | Test the path | `python -m autopilot.check_path` |
 | Count missed vehicles | `python -m autopilot.check_vehicles` |
+| Open the drag-and-drop page | `python -m autopilot.web` |
 | Make a before-and-after video from test photos | `python -m autopilot.demo` |
 
 `paint` and `demo` use the model in `runs/exposure`, so train that model first. `demo` also needs its scores. The video shows random test photos for each condition, and then the photos with the lowest road score. Cover number plates and faces before you share it.
