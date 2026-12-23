@@ -23,6 +23,10 @@ This is a learning project. Do not use it to control a car.
 | Score | `python -m autopilot.evaluate --run runs/baseline` |
 | Compare two scored models | `python -m autopilot.compare runs/baseline runs/exposure` |
 | Paint a video | `python -m autopilot.paint my_drive.mp4 --show` |
+| Paint a video, and miss fewer vehicles | `python -m autopilot.paint my_drive.mp4 --more-vehicles` |
+| Write the distance ahead on a video | `python -m autopilot.distance my_drive.mp4 --height 1.2` |
+| Test the distance | `python -m autopilot.check_distance` |
+| Count missed vehicles | `python -m autopilot.check_vehicles` |
 | Make a before-and-after video from test photos | `python -m autopilot.demo` |
 
 `paint` and `demo` use the model in `runs/exposure`, so train that model first. `demo` also needs its scores. The video shows random test photos for each condition, and then the photos with the lowest road score. Cover number plates and faces before you share it.
@@ -90,6 +94,34 @@ Blue is road, red is lane line, green is vehicle or person. Rows 1 to 4 are rand
 | Tunnel or underpass | 32 | 0.897 / 0.919 | 0.908 / 0.912 | 0.658 / 0.663 | 0.659 / 0.655 |
 
 There is no proven gain at night, in rain or in tunnels. Lane lines on all new cameras became slightly worse in both pairs: -0.007 (-0.011 to -0.003) and -0.006 (-0.008 to -0.004).
+
+**Distance to the vehicle ahead.** `autopilot.distance` finds the lowest edge of the nearest vehicle or person in the path. It calculates the distance from the camera height, for a flat road. `--height` is the distance from the road to the camera, in metres. We compared it with laser-measured distances in 886 photos from 59 [KITTI](https://www.cvlibs.net/datasets/kitti/) drives (Germany, by day). The model did not train on KITTI. To repeat the test, put the KITTI object detection photos, labels, calibration files and mapping files in `data/kitti`.
+
+| True distance | Photos | Vehicle found | Median error |
+|---|---|---|---|
+| Below 10 m | 30 | 29 | 31% (too far) |
+| 10 to 20 m | 70 | 69 | 8% |
+| 20 to 30 m | 124 | 121 | 6% |
+| 30 to 45 m | 81 | 75 | 18% |
+| 45 to 80 m | 40 | 33 | 25% |
+
+- The video shows a number only from 10 to 45 m. At other distances it shows "under 10 m" or "over 45 m".
+- In 91 of the 538 photos with a clear path, it gave a distance. In 52 of these, a labeled vehicle or person was close to the path. 37 others were distances of more than 45 m.
+- One constant, the 0.2 m bumper height, comes from 47 other KITTI drives.
+- KITTI gives the exact camera position. For your video, the horizon comes from the lane lines. On five [comma.ai videos](https://github.com/commaai/calib_challenge) with a known camera direction, it was 1 to 6 pixels wrong in a frame of 874 pixels. A wrong horizon, a hill or a wrong camera height makes the distance less accurate.
+- It looks straight ahead. In a curve it can measure a vehicle in a different lane.
+
+**Fewer missed vehicles.** By default, a pixel gets its most probable class. `--more-vehicles` also accepts a vehicle when the model is only 20% sure. We set this limit on dark photos from other cameras, then tested it on the new cameras. "Missed" counts connected vehicle or person areas of 50 pixels or more, at 512 x 384.
+
+| Test | Photos | Missed, default | Missed, `--more-vehicles` | False areas per photo |
+|---|---|---|---|---|
+| Day, dry | 1326 | 608 of 4362 | 323 of 4362 | 0.15 → 0.41 |
+| Day, rain or wet road | 86 | 54 of 294 | 24 of 294 | 0.20 → 0.49 |
+| Night, dry | 407 | 164 of 894 | 94 of 894 | 0.17 → 0.43 |
+| Night, rain or wet road | 45 | 24 of 119 | 9 of 119 | 0.29 → 0.87 |
+| Tunnel or underpass | 32 | 12 of 93 | 6 of 93 | 0.12 → 0.22 |
+
+This is an exchange, not a free gain: it misses about half as many vehicles, but it makes about 2 to 3 times as many false areas. A second network, [YOLOX-m](https://github.com/Megvii-BaseDetection/YOLOX), was not a better solution: with it, 172 of 1058 night areas were still missed (198 without it), and false areas went from 0.18 to 0.52 per photo.
 
 **Speed.** `autopilot.paint` runs at about 21.7 frames per second on an RTX 5060 (three runs, 1164 x 874 video, with reading and saving).
 

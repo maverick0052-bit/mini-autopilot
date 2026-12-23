@@ -1,11 +1,15 @@
 import csv
 
+import cv2
 import numpy as np
+import torch
 
 from autopilot.compare import change
 from autopilot.data import PALETTE, change_exposure, device_of, hour_of, mask_to_classes, split_of
 from autopilot.demo import choose
+from autopilot.distance import Camera, crossings, distance_ahead, label
 from autopilot.evaluate import LABELS, condition_groups, confusion, iou
+from autopilot.paint import classify
 from autopilot.train import HARD, photo_weights
 
 NAME = "0003_97a4ec76e41e8853_2018-09-29--22-46-37_5_585.png"
@@ -79,3 +83,30 @@ def test_demo_shows_failures():
     picks = choose(names, matrices, 2, np.random.default_rng(0))
     assert len(picks) == len({i for i, _ in picks}) == 12
     assert (7, "failure, road score 0.00") in picks
+
+
+def test_distance_on_a_flat_road():
+    camera = Camera(focal=400, height=1.2, horizon=180, centre=256)
+    classes = np.zeros((384, 512), np.uint8)
+    assert distance_ahead(classes, camera) is None
+    classes[150:200, 226:286] = 3  # a car, 20 rows below the horizon
+    metres, row = distance_ahead(classes, camera)
+    assert row == 199 and np.isclose(metres, 400 * (1.2 - 0.2) / 19.5)
+    classes[:, :150] = 3  # a parked row beside the path
+    assert distance_ahead(classes, camera)[1] == 199
+    assert [label(m) for m in (7, 23.4, 60)] == ["under 10 m", "23 m", "over 45 m"]
+
+
+def test_horizon_from_lane_lines():
+    classes = np.zeros((384, 512), np.uint8)
+    for x in (60, 450):
+        cv2.line(classes, (x, 380), (256 + (x - 256) // 4, 230), 1, 4)  # both lines point to row 180
+    points = crossings(classes)
+    assert len(points) == 1 and np.allclose(points[0], (180, 256), atol=4)
+
+
+def test_more_vehicles_lowers_the_limit():
+    scores = torch.log(torch.tensor([[0.7, 0.01, 0.01, 0.27, 0.01], [0.85, 0.01, 0.01, 0.12, 0.01]]))  # two pixels
+    frame = np.zeros((384, 512, 3), np.uint8)
+    assert classify(lambda x: scores.T[None, :, :, None], "cpu", frame).ravel().tolist() == [0, 0]
+    assert classify(lambda x: scores.T[None, :, :, None], "cpu", frame, True).ravel().tolist() == [3, 0]

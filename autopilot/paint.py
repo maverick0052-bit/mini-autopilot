@@ -7,17 +7,27 @@ import cv2
 import numpy as np
 import torch
 
-from .data import SIZE, to_tensor
+from .data import CLASSES, SIZE, to_tensor
 from .model import load
 
 # Bright colours for the screen (BGR): road, lane, undrivable, movable, my_car. Black means "do not paint".
 SCREEN = np.array([[200, 120, 0], [0, 0, 255], [0, 0, 0], [0, 220, 80], [0, 0, 0]], np.uint8)
+MOVABLE = CLASSES.index("movable")
+MORE_VEHICLES = 0.2  # set on the dark photos of the calib cameras
 
 
 @torch.inference_mode()
-def paint(model, device, frame_bgr):
+def classify(model, device, frame_bgr, more_vehicles=False):
+    """The class of each pixel. more_vehicles also accepts a vehicle that the model is only 20% sure of."""
     rgb = cv2.cvtColor(cv2.resize(frame_bgr, SIZE, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
-    classes = model(to_tensor(rgb)[None].to(device)).argmax(1)[0].byte().cpu().numpy()
+    scores = model(to_tensor(rgb)[None].to(device))[0]
+    classes = scores.argmax(0)
+    if more_vehicles:
+        classes[scores.softmax(0)[MOVABLE] > MORE_VEHICLES] = MOVABLE
+    return classes.byte().cpu().numpy()
+
+
+def paint(frame_bgr, classes):
     colour = SCREEN[cv2.resize(classes, frame_bgr.shape[1::-1], interpolation=cv2.INTER_NEAREST)]
     mixed = cv2.addWeighted(frame_bgr, 0.5, colour, 0.5, 0)
     return np.where(colour.any(-1, keepdims=True), mixed, frame_bgr)
@@ -29,6 +39,7 @@ def main():
     p.add_argument("--run", default="runs/exposure")
     p.add_argument("--out", help="default: <video name>_painted.mp4")
     p.add_argument("--show", action="store_true", help="show the result in a window while it runs")
+    p.add_argument("--more-vehicles", action="store_true", help="miss fewer vehicles, but with more false alarms")
     a = p.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = load(Path(a.run) / "last.pt", device)
@@ -43,7 +54,7 @@ def main():
         ok, frame = video.read()
         if not ok:
             break
-        painted = paint(model, device, frame)
+        painted = paint(frame, classify(model, device, frame, a.more_vehicles))
         writer.write(painted)
         frames += 1
         if a.show:

@@ -9,7 +9,7 @@ import torch
 from .data import CLASSES
 from .evaluate import condition_groups, iou
 from .model import load
-from .paint import paint
+from .paint import classify, paint
 
 SECONDS, FPS, W, H, BAR = 3, 20, 640, 480, 60
 
@@ -48,7 +48,7 @@ def main():
         photo = cv2.imread(str(Path(a.data) / "imgs" / names[i]))
         if photo is None:
             raise SystemExit(f"Cannot read photo {names[i]} in {a.data}")
-        sides = [cv2.resize(x, (W, H), interpolation=cv2.INTER_AREA) for x in (photo, paint(model, device, photo))]
+        sides = [cv2.resize(x, (W, H), interpolation=cv2.INTER_AREA) for x in (photo, paint(photo, classify(model, device, photo)))]
         frame = np.vstack([np.zeros((BAR, 2 * W, 3), np.uint8), np.hstack(sides)])
         text(frame, label.capitalize(), 16)
         text(frame, "Blue: road  Red: lane  Green: vehicle", W + 16)
