@@ -11,15 +11,17 @@
 <body>
 
 <header class="hero" id="top">
-  <canvas id="road" role="img" aria-label="Night traffic on a highway, painted by the model"></canvas>
+  <canvas id="road" role="img" aria-label="Night traffic on a highway. The right side is painted: road in blue, lane lines in red, vehicles in green."></canvas>
+  <div class="pins" id="nightPins" aria-hidden="true"></div>
   <nav>
     <a class="name" href="#top">mini-autopilot</a>
     <a href="#tool">Try it</a>
-    <a href="#scores">How good it is</a>
+    <a href="#apart">How it works</a>
+    <a href="#scores">Is it right?</a>
   </nav>
   <div class="intro">
-    <h1>See what a road model sees in your drive</h1>
-    <p>Drop a dashcam photo or video here. The model finds the road, the lane lines and the vehicles, and paints them.</p>
+    <h1>Watch a computer find the road in your drive</h1>
+    <p>Drop a photo or video from a dashcam here. The computer paints the road blue, the lane lines red and the vehicles green.</p>
     <div class="actions">
       <button class="main pick">Choose a photo or video</button>
       <a class="button" href="#tool">Look at an example</a>
@@ -28,116 +30,91 @@
 </header>
 
 <main>
-<section id="tool" aria-label="Painted drive">
+<section id="tool" aria-label="Try it">
   <div class="stagebar">
     <div>
       <h2 id="title">Dry road by day</h2>
-      <p id="status" role="status">Starting the model</p>
+      <p id="status" role="status">Starting</p>
     </div>
-    <div class="examples" id="examples" role="group" aria-label="Example photos"></div>
+    <button id="full">Full screen</button>
     <button id="save">Save picture</button>
-    <button class="pick">Open another</button>
+    <button class="main pick">Open your own</button>
   </div>
 
   <div class="work">
-    <div class="screen" id="screen">
-      <div class="stage" id="stage" data-mode="0">
-        <canvas id="view" role="img" aria-label="Your photo or video with the painted classes"></canvas>
-        <input id="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="Move the line between the two sides">
-        <div id="handle" aria-hidden="true"></div>
-        <span class="side" id="leftName">Not painted</span>
-        <span class="side right" id="rightName">Painted</span>
-        <output id="tag" hidden></output>
+    <div>
+      <div class="screen" id="screen">
+        <div class="stage" id="stage">
+          <canvas id="view" role="img" aria-label="Your photo or video. The left side is as the camera saw it, and the right side is painted."></canvas>
+          <div class="pins" id="pins" aria-hidden="true"></div>
+          <input id="split" type="range" min="0" max="100" step="0.1" value="40" aria-label="Move the line between the camera side and the painted side">
+          <div id="handle" aria-hidden="true"></div>
+          <span class="side">What the camera sees</span>
+          <span class="side right">What the computer finds</span>
+        </div>
+      </div>
+      <div class="player" id="player" hidden>
+        <button id="play">Play</button>
+        <div class="track">
+          <svg id="doubtBars" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video">
+        </div>
+        <span id="time">0:00</span>
+        <button id="worst" disabled>Show the hardest moment</button>
+        <p>A taller bar means that the computer was less sure at that moment.</p>
+      </div>
+      <div class="examples" id="examples" role="group" aria-label="Example photos"></div>
+    </div>
+
+    <div class="panel">
+      <fieldset class="classes" id="classes">
+        <legend>What it finds</legend>
+        <label><input type="checkbox" value="0" checked><i class="road"></i><span><b>Road</b>Where a car can drive</span></label>
+        <label><input type="checkbox" value="1" checked><i class="lane"></i><span><b>Lane lines</b>The paint on the road</span></label>
+        <label><input type="checkbox" value="2" checked><i class="car"></i><span><b>Vehicles and people</b>What a car must not hit</span></label>
+        <label><input type="checkbox" value="3"><i class="doubt"></i><span><b>Where it guesses</b>Stripes show where it is not sure</span></label>
+      </fieldset>
+
+      <div class="weather" id="weather">
+        <fieldset class="choice">
+          <legend>Can you make it fail?</legend>
+          <label><input type="radio" name="air" value="none" checked><span>As filmed</span></label>
+          <label><input type="radio" name="air" value="dark"><span>Dark</span></label>
+          <label><input type="radio" name="air" value="fog"><span>Fog</span></label>
+          <label><input type="radio" name="air" value="rain"><span>Rain</span></label>
+        </fieldset>
+        <div id="much" hidden>
+          <input id="amount" type="range" min="0.1" max="1" step="0.05" value="0.8" aria-label="How strong">
+          <div class="ends"><span>A little</span><span>A lot</span></div>
+        </div>
+        <div class="kept" id="kept" hidden><b></b></div>
+        <p id="verdict" role="status">Add bad weather to this picture. The computer then has to find everything again.</p>
       </div>
     </div>
-    <figure class="scene">
-      <canvas id="scene" tabindex="0" role="img" aria-label="The road in 3D. Drag it or use the arrow keys to turn it."></canvas>
-      <figcaption><span id="found">Drag to turn</span>
-        <span class="views" id="views" role="group" aria-label="3D view"><button data-view="behind" aria-pressed="true">Behind</button><button data-view="side" aria-pressed="false">Side</button><button data-view="above" aria-pressed="false">Above</button></span>
-      </figcaption>
-    </figure>
   </div>
+</section>
 
-  <div class="player" id="player" hidden>
-    <button id="play">Play</button>
-    <div class="track">
-      <svg id="doubtBars" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"></svg>
-      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video">
-    </div>
-    <span id="time">0:00</span>
-    <button id="worst" disabled>Go to the least sure moment</button>
-  </div>
-
-  <div class="controls">
-    <div>
-      <fieldset class="choice" id="mode">
-        <legend>View</legend>
-        <label><input type="radio" name="mode" value="0" checked><span>Split</span></label>
-        <label><input type="radio" name="mode" value="1"><span>Headlights</span></label>
-        <label><input type="radio" name="mode" value="2"><span>All</span></label>
-      </fieldset>
-      <fieldset class="choice" id="left" hidden>
-        <legend>Left side of the split</legend>
-        <label><input type="radio" name="left" value="0" checked><span>Not painted</span></label>
-        <label><input type="radio" name="left" value="1"><span>First model</span></label>
-        <p id="versus">The first model never practised with sudden light changes.</p>
-      </fieldset>
-      <button id="full">Full screen</button>
-    </div>
-
-    <fieldset class="classes" id="classes">
-      <legend>Painted in this frame</legend>
-      <label><input type="checkbox" value="0" checked><i class="road"></i><span>Road</span><output>0%</output></label>
-      <label><input type="checkbox" value="1" checked><i class="lane"></i><span>Lane lines</span><output>0%</output></label>
-      <label><input type="checkbox" value="2" checked><i class="car"></i><span>Vehicles, people</span><output>0%</output></label>
-      <label><input type="checkbox" value="3"><i class="doubt"></i><span>Where it is unsure</span><output>0%</output></label>
-    </fieldset>
-
-    <fieldset class="weather" id="weather">
-      <legend>Make it harder</legend>
-      <label for="light">Light</label><output id="lightText" for="light">As filmed</output>
-      <input id="light" type="range" min="-4" max="3" step="0.25" value="0">
-      <label for="fog">Fog</label><output id="fogText" for="fog">None</output>
-      <input id="fog" type="range" min="0" max="1" step="0.05" value="0">
-      <label for="rain">Rain on the glass</label><output id="rainText" for="rain">None</output>
-      <input id="rain" type="range" min="0" max="1" step="0.05" value="0">
-    </fieldset>
-
-    <div class="limits">
-      <h3>What breaks it</h3>
-      <p id="limitsText">The test makes this frame darker, brighter, foggier and wetter in steps. It counts how much of the paint stays.</p>
-      <div id="limits" role="group" aria-label="Paint that stays in each test"></div>
-      <button id="test">Test this frame</button>
-    </div>
-  </div>
-  <p class="hint">Light, fog and rain are added by computer. The 3D road is an estimate from one flat picture, with a line every 10 metres. Keys: 1, 2 and 3 change the view, F opens full screen, Space plays a video.</p>
+<section id="apart">
+  <h2>How it takes your picture apart</h2>
+  <p>The computer looks at each point of your picture and decides what it is. Here are its answers for the picture above, one at a time.</p>
+  <ol class="panes" id="panes">
+    <li><canvas width="512" height="384"></canvas><h3>The camera picture</h3><p>Only colours. The computer does not know yet what is in it.</p></li>
+    <li><canvas width="512" height="384"></canvas><h3>The road</h3><p>Every point where a car can drive.</p></li>
+    <li><canvas width="512" height="384"></canvas><h3>The lane lines</h3><p>Thin and often worn, so they are the hardest to find.</p></li>
+    <li><canvas width="512" height="384"></canvas><h3>Vehicles and people</h3><p>Cut out of the picture, however far away they are.</p></li>
+  </ol>
 </section>
 
 <section id="scores">
-  <h2>Lane lines in rain at night are the hardest</h2>
-  <p>Each score compares the painted area with an area that a person marked. 1.00 is a perfect match. The test photos come from cameras that the model never saw in training. Select a row to open its example.</p>
-  <div class="table" id="table" role="group" aria-label="Scores for each condition"></div>
-
-  <div class="shock">
-    <div>
-      <h2>Practice in bad light keeps it steady</h2>
-      <p>We made 300 bright photos darker and brighter by computer, then scored both models. Drag across the chart to change the light in your picture.</p>
-      <fieldset class="choice" id="shockClass">
-        <legend>Score for</legend>
-        <label><input type="radio" name="shock" value="road"><span>Road</span></label>
-        <label><input type="radio" name="shock" value="lane"><span>Lane lines</span></label>
-        <label><input type="radio" name="shock" value="movable" checked><span>Vehicles, people</span></label>
-      </fieldset>
-      <p id="shockText" class="reading"></p>
-    </div>
-    <svg id="chart" role="img" aria-label="Score of both models at each light level"></svg>
-  </div>
+  <h2>It is right most often on the road, and least often on lane lines in rain at night</h2>
+  <p>People marked the correct answer on photos that the computer had never seen. We then compared its paint with theirs. 100% is a perfect match. Select a row to try that kind of road.</p>
+  <div class="table" id="table" role="group" aria-label="Match with the correct answer for each kind of road"></div>
 </section>
 </main>
 
 <footer>
   <p>This is a learning project. Do not use it to control a car.</p>
-  <p>The model runs on this computer, and your files stay on it. The example photos are from <a href="https://github.com/commaai/comma10k">comma10k</a>. The night traffic photo is from <a href="https://unsplash.com/photos/cars-on-road-during-night-time-A_UQ1uCB3EE">Unsplash</a>, with covered number plates.</p>
+  <p>The program runs on this computer, and your files stay on it. Dark, fog and rain are added by the computer, so real weather can look different. The example photos are from <a href="https://github.com/commaai/comma10k">comma10k</a>. The night traffic photo is from <a href="https://unsplash.com/photos/cars-on-road-during-night-time-A_UQ1uCB3EE">Unsplash</a>, with covered number plates.</p>
 </footer>
 
 <div id="drop" hidden><p>Let go to paint it</p></div>

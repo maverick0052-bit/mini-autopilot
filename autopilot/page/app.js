@@ -1,5 +1,4 @@
 import { painter, HERO, LAB, STAGE, W, H, COLOURS } from "./gl.js";
-import { roadScene } from "./scene.js";
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -16,9 +15,50 @@ async function ask(frame, model) {
   return new Uint8Array(await answer.arrayBuffer());
 }
 
+/* ---------- Names on the picture ---------- */
+
+const NAMES = ["Road", "Lane line", "Vehicle"];
+const CELL = 4, [GW, GH] = [W / CELL, H / CELL];
+
+/** For each class: how deep each cell is inside the painted area. A name goes where the area is deepest. */
+function depths(prob) {
+  return NAMES.map((_, k) => {
+    const d = new Uint8Array(GW * GH);
+    for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) {
+      const i = y * GW + x;
+      if (prob[(y * W + x) * CELL * 4 + k] > 127) d[i] = Math.min(d[i - 1], d[i - GW], d[i - GW - 1], d[i - GW + 1]) + 1;
+    }
+    for (let i = GW * (GH - 1) - 2; i > GW; i--) d[i] = Math.min(d[i], Math.min(d[i + 1], d[i + GW], d[i + GW - 1], d[i + GW + 1]) + 1);
+    return d;
+  });
+}
+
+/** Write one name on each painted class. `toScreen` turns a place in the frame into a place in the box, both 0 to 1. `free` says if a name can be there. */
+function pin(box, deep, toScreen, free) {
+  if (!box.childElementCount) box.append(...NAMES.map((name) => Object.assign(document.createElement("span"), { textContent: name })));
+  const [bw, bh] = [box.clientWidth, box.clientHeight], taken = [];
+  for (const k of [2, 1, 0]) { // the road has the most room, so it goes last
+    const chip = box.children[k];
+    let best = null, most = k === 1 ? 1 : 3;
+    for (let i = 0; i < GW * GH; i++) {
+      if (deep[k][i] < most || !deep[k][i]) continue; // of two equal places, take the nearer one
+      const [x, y] = toScreen((i % GW + 0.5) / GW, (Math.floor(i / GW) + 0.5) / GH);
+      if (!free(k, x, y) || x * bw < 60 || x * bw > bw - 60 || y * bh < 48) continue;
+      if (taken.some((t) => Math.abs(t[0] - x) * bw < 116 && Math.abs(t[1] - y) * bh < 48)) continue;
+      most = deep[k][i];
+      best = [x, y];
+    }
+    chip.hidden = !best;
+    if (!best) continue;
+    taken.push(best);
+    chip.style.transform = `translate(${best[0] * bw}px, ${best[1] * bh}px) translate(-50%, calc(-100% - 8px))`;
+  }
+}
+
 /* ---------- First screen ---------- */
 
-const night = { paint: null, pointer: [0.36, 0.5], aim: [0.36, 0.5], sweep: 0, wide: 1, drop: 0, dropping: false, steered: false, frame: 0 };
+const MIDDLE = [0.36, 0.4], SHAPE = 2560 / 1704; // the part of the photo that stays in view on each screen
+const night = { paint: null, deep: null, split: 1, aim: 1, drop: 0, dropping: false, frame: 0 };
 
 /** Road letters are normal highway letters made about three times as long, so that a driver can read them. */
 function letters() {
@@ -43,11 +83,15 @@ function drawNight() {
   const scale = Math.min(devicePixelRatio, 1.5), [w, h] = [Math.round(canvas.clientWidth * scale), Math.round(canvas.clientHeight * scale)];
   if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
   let moving = false;
-  const ease = (from, to, speed) => { moving ||= Math.abs(to - from) > 0.002; return calm ? to : from + (to - from) * speed; };
-  night.pointer = night.pointer.map((v, i) => ease(v, night.aim[i], 0.14));
-  night.wide = ease(night.wide, night.steered && !night.dropping ? 0 : 1, 0.06);
+  const ease = (from, to, speed) => { const go = Math.abs(to - from) > 0.001; moving ||= go; return calm || !go ? to : from + (to - from) * speed; };
+  night.split = ease(night.split, night.dropping ? 0 : night.aim, 0.12);
   night.drop = ease(night.drop, night.dropping ? 1 : 0, 0.16);
-  night.paint.draw({ size: [w, h], pointer: night.pointer, middle: [0.36, 0.4], sweep: night.sweep, wide: night.wide, drop: night.drop });
+  night.paint.draw({ size: [w, h], middle: MIDDLE, split: night.split, drop: night.drop });
+  if (night.deep) {
+    const a = w / h, part = [Math.min(a / SHAPE, 1), Math.min(SHAPE / a, 1)], from = part.map((p, i) => clamp(MIDDLE[i] - p * MIDDLE[i], 0, 1 - p));
+    const low = document.querySelector(".intro").offsetTop / canvas.clientHeight;
+    pin($("nightPins"), night.deep, (u, v) => [(u - from[0]) / part[0], (v - from[1]) / part[1]], (k, x, y) => x > night.split + 0.02 && y < low);
+  }
   if (moving) wakeNight();
 }
 const wakeNight = () => { if (night.paint) night.frame ||= requestAnimationFrame(drawNight); };
@@ -58,24 +102,16 @@ async function openNight() {
   await Promise.all([image.decode(), document.fonts.load("800 400px Overpass")]);
   night.paint = painter($("road"), HERO, ["photo", "prob", "letters"]);
   night.paint.image("photo", image);
-  night.paint.image("letters", letters());
+  night.paint.image("letters", letters(), true);
   wakeNight();
   const own = sheet();
   own.imageSmoothingQuality = "high";
   own.drawImage(image, 0, 0, W, H);
-  night.paint.image("prob", await ask(own.getImageData(0, 0, W, H).data, "exposure"));
-  over(1600, (t) => { night.sweep = 1.12 * t; wakeNight(); });
-  if (matchMedia("(hover: hover)").matches && !calm) setTimeout(() => { night.steered = true; wakeNight(); }, 3200);
-}
-
-/** Call `step` with 0 to 1 while the time passes. */
-function over(ms, step) {
-  const began = performance.now();
-  const next = (now) => {
-    const t = calm ? 1 : clamp((now - began) / ms, 0, 1);
-    if (step(1 - (1 - t) ** 2) !== false && t < 1) requestAnimationFrame(next);
-  };
-  requestAnimationFrame(next);
+  const prob = await ask(own.getImageData(0, 0, W, H).data, "exposure");
+  night.paint.image("prob", prob);
+  night.deep = depths(prob);
+  night.aim = innerWidth < innerHeight ? 0 : 0.4;
+  wakeNight();
 }
 
 /* ---------- The tool ---------- */
@@ -91,69 +127,80 @@ const EXAMPLES = [
 const full = document.createElement("canvas");
 const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, loop: true });
 const blank = new Uint8Array(W * H * 4);
-const AS_FILMED = { light: 0, fog: 0, rain: 0 };
-const state = { source: null, shape: 4 / 3, air: { ...AS_FILMED }, mode: 0, versus: 0, split: 0.5, show: [1, 1, 1, 0], pointer: [0.5, 0.55],
-  prob: blank, clean: null, horizon: 0.5, sweep: 1.1, name: "example", busy: false, again: false, load: 0, rate: 0, saving: false, doubt: [], unsure: 0 };
-let stage, lab, scene;
+const state = { source: null, shape: 4 / 3, air: "none", amount: 0.8, split: 0.4, show: [1, 1, 1, 0], prob: blank, clean: null, deep: null, horizon: 0.5,
+  name: "example", busy: false, again: false, load: 0, rate: 0, saving: false, doubt: [], unsure: 0 };
+let stage, lab;
 
 const isVideo = () => state.source === video;
 const running = () => isVideo() && !video.paused;
-const changed = (air) => Boolean(air.light || air.fog || air.rain);
-const weather = (air) => ({ ...air, time: isVideo() ? video.currentTime : 3, horizon: state.horizon, shape: state.shape });
+const weather = () => ({ light: state.air === "dark" ? -5 * state.amount : 0, fog: state.air === "fog" ? state.amount : 0, rain: state.air === "rain" ? state.amount : 0,
+  time: isVideo() ? video.currentTime : 3, horizon: state.horizon, shape: state.shape });
 
-function draw() {
-  stage.draw({ ...weather(state.air), show: state.show, pointer: state.pointer, size: [full.width, full.height], split: state.split, mode: state.mode, sweep: state.sweep, versus: state.versus });
-  scene.set({ show: state.show, horizon: state.horizon, shape: state.shape, light: state.air.light });
-}
+function draw() { stage.draw({ ...weather(), show: state.show, size: [full.width, full.height], split: state.split }); }
+function drawPins() { if (state.deep) pin($("pins"), state.deep, (u, v) => [u, v], (k, x, y) => state.show[k] && (x - state.split) * $("pins").clientWidth > 72 && y < 0.88); }
 
 const say = (text) => { if ($("status").textContent !== text) $("status").textContent = text; };
-const complain = (error) => say(error instanceof TypeError ? "The model does not answer. Close its black window, then open start_page again." : error.message);
-
-/** The frame that the model gets, with the light, fog and rain that the page shows. */
-function frameWith(air) {
-  if (!changed(air)) return small.getImageData(0, 0, W, H).data;
-  lab.draw(weather(air));
-  rough.drawImage($("lab"), 0, 0);
-  return rough.getImageData(0, 0, W, H).data;
-}
+const complain = (error) => say(error instanceof TypeError ? "The program does not answer. Close its black window, then open start_page again." : error.message);
 
 /** Take the current frame, ask the model, and show the frame and its answer together. */
-async function run(sweep = false) {
+async function run(first = false) {
   if (!state.source) return;
   if (state.busy) { state.again = true; return; }
   state.busy = true;
-  const load = state.load, began = performance.now();
+  const load = state.load, began = performance.now(), time = video.currentTime;
   try {
+    const bad = state.air !== "none";
     full.getContext("2d").drawImage(state.source, 0, 0, full.width, full.height);
-    small.drawImage(full, 0, 0, W, H);
-    if (changed(state.air)) lab.image("photo", small.canvas);
-    const frame = frameWith(state.air), versus = state.versus;
-    const [prob, other] = await Promise.all([ask(frame, "exposure"), versus ? ask(frame, "baseline") : null]);
+    small.drawImage(state.source, 0, 0, W, H);
+    // The fog needs the distance of each vehicle, so it uses the paint of the frame as filmed. A video uses its last frame.
+    if (bad) {
+      lab.image("photo", small.canvas, true);
+      lab.draw(weather());
+      rough.drawImage($("lab"), 0, 0);
+    }
+    const prob = await ask((bad ? rough : small).getImageData(0, 0, W, H).data, "exposure");
     if (load === state.load) {
       state.prob = prob;
-      // The fog needs the distance of each vehicle, so it uses the paint of the frame as filmed. A video uses its last frame.
-      if (!state.clean || isVideo() || !changed(state.air)) {
+      state.deep = depths(prob);
+      if (!bad || isVideo()) {
         state.clean = prob;
         measureHorizon();
         for (const p of [stage, lab]) p.image("clean", prob);
       }
-      stage.image("photo", full);
+      stage.image("photo", full, bad);
       stage.image("prob", prob);
-      if (other) stage.image("other", other);
-      measure(versus && other);
-      const count = scene.update(full, prob, small.getImageData(0, 0, W, H).data, state.horizon, state.shape, running());
-      $("found").textContent = count === 1 ? "1 vehicle" : `${count || "No"} vehicles`;
+      measure(bad);
+      if (isVideo()) state.doubt[Math.min(BARS - 1, Math.floor((time / (video.duration || 1)) * BARS))] = { unsure: state.unsure, time };
       const took = performance.now() - began;
       state.rate = state.rate ? state.rate * 0.9 + took * 0.1 : took;
-      if (!state.saving) say(running() ? `${Math.round(1000 / state.rate)} frames painted each second` : `Painted in ${Math.round(took)} ms`);
-      if (sweep && !calm) over(900, (t) => { if (load !== state.load) return false; state.sweep = 1.1 * t; draw(); });
-      else { state.sweep = 1.1; draw(); }
+      if (!state.saving) say(running() ? `${Math.round(1000 / state.rate)} pictures painted each second` : "Drag the line across the picture");
+      if (first && !calm) wipe(); else { draw(); drawPins(); }
+      if (!running()) drawPanes();
     }
   } catch (error) {
     if (load === state.load) complain(error);
   }
   state.busy = false;
-  if (state.again) { state.again = false; run(sweep && load !== state.load); }
+  if (state.again) { state.again = false; run(first && load !== state.load); }
+}
+
+/** A new picture starts as the camera saw it. Then the line moves back and shows the paint. */
+function wipe() {
+  const began = performance.now(), load = state.load;
+  const step = (now) => {
+    if (load !== state.load) return;
+    const t = clamp((now - began) / 1100, 0, 1);
+    setSplit(1 - 0.6 * (1 - (1 - t) ** 3));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function setSplit(at) {
+  state.split = at;
+  $("split").value = at * 100;
+  $("handle").style.left = `${at * 100}%`;
+  draw();
+  drawPins();
 }
 
 function bestAt(p, i) {
@@ -163,19 +210,25 @@ function bestAt(p, i) {
   return [best, top / 255];
 }
 
-/** Count the painted area, and compare it with the first model when it is on the left side. */
-function measure(other) {
-  const count = [0, 0, 0, 0];
-  let differ = 0;
-  for (let i = 0; i < W * H * 4; i += 4) {
-    const [best, top] = bestAt(state.prob, i);
-    if (best < 3) count[best]++;
-    if (top < 0.8) count[3]++;
-    if (other && Math.min(best, 3) !== Math.min(bestAt(other, i)[0], 3)) differ++;
+/** Say how sure the model is, and how much of its paint stays in bad weather. */
+function measure(bad) {
+  let unsure = 0, before = 0, stays = 0;
+  const all = (W * H) / 4;
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { // each fourth point is enough
+    const i = (y * W + x) * 4, [best, top] = bestAt(state.prob, i);
+    if (top < 0.8) unsure++;
+    if (bad && !isVideo()) { const was = bestAt(state.clean, i)[0]; if (was < 3) { before++; stays += was === best; } }
   }
-  state.unsure = count[3] / (W * H);
-  $("classes").querySelectorAll("output").forEach((o, c) => { o.textContent = `${((count[c] / (W * H)) * 100).toFixed(1)}%`; });
-  $("versus").textContent = other ? `The two models disagree on ${((differ / (W * H)) * 100).toFixed(1)}% of this frame.` : "The first model never practised with sudden light changes.";
+  state.unsure = unsure / all;
+  $("kept").hidden = !before;
+  if (!bad) $("verdict").textContent = `Add bad weather to this ${isVideo() ? "video" : "picture"}. The computer then has to find everything again.`;
+  else if (isVideo()) $("verdict").textContent = "The computer now has to find everything in the bad weather.";
+  else if (!before) $("verdict").textContent = "It found nothing in this picture, so there is nothing to lose.";
+  else {
+    const kept = Math.round((stays / before) * 100);
+    $("kept").firstChild.style.transform = `scaleX(${kept / 100})`;
+    $("verdict").textContent = `It still finds ${kept}% of what it found before. ${kept > 90 ? "This does not trouble it." : kept > 75 ? "It starts to miss things." : "It fails in large parts of the picture."}`;
+  }
 }
 
 /** The horizon is the highest row with some road in it. */
@@ -183,28 +236,43 @@ function measureHorizon() {
   let first = H / 2 + 5;
   for (let y = H - 1; y >= 0; y--) {
     let road = 0;
-    for (let x = 0; x < W; x++) road += bestAt(state.clean, (y * W + x) * 4)[0] < 2;
-    if (road > 6) first = y;
+    for (let x = 0; x < W; x += 2) road += bestAt(state.clean, (y * W + x) * 4)[0] < 2;
+    if (road > 3) first = y;
   }
   const horizon = clamp((first - 5) / H, 0.2, 0.75);
   state.horizon = running() ? state.horizon * 0.9 + horizon * 0.1 : horizon;
 }
 
+/** The camera picture, and one pane for each class. The rest of the picture stays faintly visible. */
+function drawPanes() {
+  const panes = $("panes").querySelectorAll("canvas"), photo = small.getImageData(0, 0, W, H).data;
+  const parts = NAMES.map(() => new ImageData(W, H)), tints = COLOURS.map((c) => [1, 3, 5].map((at) => parseInt(c.slice(at, at + 2), 16)));
+  for (let i = 0; i < photo.length; i += 4) {
+    const best = bestAt(state.clean, i)[0], grey = photo[i] * 0.3 + photo[i + 1] * 0.6 + photo[i + 2] * 0.1;
+    parts.forEach(({ data }, k) => {
+      for (let c = 0; c < 3; c++) data[i + c] = best === k ? tints[k][c] * (0.75 + grey / 500) : 24 + grey * 0.16;
+      data[i + 3] = 255;
+    });
+  }
+  panes[0].getContext("2d").drawImage(small.canvas, 0, 0);
+  parts.forEach((part, k) => panes[k + 1].getContext("2d").putImageData(part, 0, 0));
+}
+
 function show(source, width, height, name, title) {
-  const scale = Math.min(1, 1600 / Math.max(width, height));
+  const scale = Math.min(1, 1280 / Math.max(width, height));
   full.width = $("view").width = Math.round(width * scale);
   full.height = $("view").height = Math.round(height * scale);
-  Object.assign(state, { source, shape: width / height, name, sweep: 0, rate: 0, prob: blank, clean: null, doubt: [] });
-  setAir(AS_FILMED);
+  Object.assign(state, { source, shape: width / height, name, rate: 0, prob: blank, clean: blank, deep: null, doubt: [], air: "none" });
+  $("weather").querySelector("[value=none]").checked = true;
+  $("much").hidden = true;
   $("stage").style.setProperty("--shape", state.shape);
   $("title").textContent = title;
   $("player").hidden = !isVideo();
-  $("save").textContent = isVideo() ? "Save painted video" : "Save picture";
-  $("tag").hidden = true;
-  $("limits").textContent = "";
+  $("save").textContent = isVideo() ? "Save video" : "Save picture";
+  $("pins").replaceChildren();
   full.getContext("2d").drawImage(source, 0, 0, full.width, full.height);
   stage.image("photo", full);
-  for (const name of ["prob", "other", "clean"]) stage.image(name, blank);
+  for (const part of ["prob", "clean"]) stage.image(part, blank);
   drawDoubt();
   draw();
   run(true);
@@ -275,7 +343,6 @@ function clock() {
   const at = video.currentTime / (video.duration || 1);
   $("time").textContent = `${minutes(video.currentTime)} of ${minutes(video.duration || 0)}`;
   $("seek").value = at * 1000;
-  if (state.sweep) state.doubt[Math.min(BARS - 1, Math.floor(at * BARS))] = { unsure: state.unsure, time: video.currentTime };
   drawDoubt();
 }
 const BARS = 120;
@@ -316,7 +383,7 @@ $("save").onclick = () => {
     state.saving = false;
     video.loop = true;
     video.removeEventListener("ended", finish);
-    $("save").textContent = isVideo() ? "Save painted video" : "Save picture";
+    $("save").textContent = isVideo() ? "Save video" : "Save picture";
     $("play").textContent = video.paused ? "Play" : "Pause";
     say("Saved in your Downloads folder");
   };
@@ -330,107 +397,19 @@ $("save").onclick = () => {
   play();
 };
 
-/* What breaks it: each test makes one thing worse in steps, and counts the paint that stays. */
-const TESTS = [
-  { name: "Darker", key: "light", worst: -4, says: "Darkness" },
-  { name: "Brighter", key: "light", worst: 3, says: "Bright light" },
-  { name: "Fog", key: "fog", worst: 1, says: "Fog" },
-  { name: "Rain", key: "rain", worst: 1, says: "Rain on the glass" },
-];
-$("test").onclick = async () => {
-  if (state.busy || !state.source) return;
-  if (isVideo()) pause();
-  state.busy = true;
-  $("test").disabled = true;
-  const load = state.load, steps = 6, results = [];
-  try {
-    lab.image("photo", small.canvas);
-    const filmed = await ask(frameWith(AS_FILMED), "exposure"), before = [];
-    for (let i = 0; i < W * H * 4; i += 4) before.push(bestAt(filmed, i)[0]);
-    const painted = before.filter((k) => k < 3).length;
-    for (const test of TESTS) {
-      const stays = [1];
-      for (let s = 1; s <= steps && load === state.load; s++) {
-        $("limitsText").textContent = `${test.says}: step ${s} of ${steps}`;
-        const now = await ask(frameWith({ ...AS_FILMED, [test.key]: (test.worst * s) / steps }), "exposure");
-        let same = 0;
-        for (let i = 0; i < before.length; i++) if (before[i] < 3 && bestAt(now, i * 4)[0] === before[i]) same++;
-        stays.push(same / (painted || 1));
-      }
-      results.push({ ...test, stays });
-    }
-    if (load === state.load) showLimits(results, painted);
-  } catch (error) { complain(error); }
-  state.busy = false;
-  $("test").disabled = false;
-  if (load !== state.load) $("limitsText").textContent = "The picture changed during the test. Test it again.";
-  if (state.again || load !== state.load) { state.again = false; run(load !== state.load); }
-};
-function showLimits(results, painted) {
-  if (!painted) { $("limitsText").textContent = "The model painted nothing in this frame, so there is nothing to test."; return; }
-  const last = (r) => r.stays.at(-1), worst = results.reduce((a, b) => (last(b) < last(a) ? b : a));
-  $("limitsText").textContent = last(worst) > 0.9 ? "Nothing here breaks it. More than 90% of the paint stays in each test."
-    : `${worst.says} does the most damage: ${Math.round(last(worst) * 100)}% of the paint stays at full strength. Select a test to see it.`;
-  $("limits").replaceChildren(...results.map((r) => {
-    const b = document.createElement("button");
-    const line = r.stays.map((v, i) => `${i ? "L" : "M"}${(i / (r.stays.length - 1)) * 100} ${22 - v * 20}`).join("");
-    b.innerHTML = `<span>${r.name}</span><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22H100" stroke="#ffffff33" vector-effect="non-scaling-stroke"/><path d="${line}" fill="none" stroke="#f2f1ee" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><output>${Math.round(last(r) * 100)}%</output>`;
-    b.onclick = () => { setAir({ ...AS_FILMED, [r.key]: r.worst }); draw(); run(); };
-    return b;
-  }));
-}
-
 /* Controls */
-$("split").oninput = (e) => { state.split = e.target.value / 100; $("handle").style.left = `${e.target.value}%`; draw(); };
-$("mode").onchange = (e) => { state.mode = +e.target.value; $("stage").dataset.mode = state.mode; draw(); };
-$("left").onchange = (e) => {
-  state.versus = +e.target.value;
-  $("leftName").textContent = state.versus ? "First model" : "Not painted";
-  $("rightName").textContent = state.versus ? "Final model" : "Painted";
-  if (state.versus && state.mode) $("mode").querySelector("[value='0']").click();
+$("split").oninput = (e) => setSplit(e.target.value / 100);
+$("classes").onchange = (e) => { state.show[e.target.value] = +e.target.checked; draw(); drawPins(); };
+$("weather").oninput = (e) => {
+  if (e.target.id === "amount") state.amount = +e.target.value;
+  else state.air = e.target.value;
+  $("much").hidden = state.air === "none";
   run();
 };
-$("classes").onchange = (e) => { state.show[e.target.value] = +e.target.checked; draw(); };
-$("views").onclick = (e) => { const name = e.target.dataset.view; if (name) { scene.view(name); markView(name); } };
-const markView = (name) => $("views").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === name));
 $("full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $("screen").requestFullscreen());
-
-const TEXT = {
-  light(v) { const times = 2 ** Math.abs(v); return v ? `${times.toFixed(times < 10 && times % 1 ? 1 : 0)}x ${v < 0 ? "darker" : "brighter"}` : "As filmed"; },
-  fog: (v) => (v ? `You see ${Math.round((500 * 0.04 ** v) / 5) * 5} m` : "None"),
-  rain: (v) => (v ? (v < 0.35 ? "Light" : v < 0.7 ? "Medium" : "Heavy") : "None"),
-};
-function setAir(air) {
-  state.air = { ...air };
-  for (const [key, v] of Object.entries(air)) {
-    $(key).value = v;
-    $(`${key}Text`).textContent = TEXT[key](v);
-    $(key).setAttribute("aria-valuetext", TEXT[key](v));
-  }
-  drawChart();
-}
-$("weather").oninput = (e) => { setAir({ ...state.air, [e.target.id]: +e.target.value }); draw(); run(); };
-
-addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || scrollY < innerHeight / 2) return;
-  if ("123".includes(e.key)) $("mode").querySelector(`[value='${e.key - 1}']`).click();
-  else if (e.key === "f" || e.key === "F") $("full").click();
-  else if (e.key === " " && isVideo() && !e.target.closest("button, a, [type=checkbox], [type=radio]")) { e.preventDefault(); $("play").click(); }
-});
-
-$("stage").onpointermove = (e) => {
-  const box = $("stage").getBoundingClientRect();
-  const x = clamp((e.clientX - box.left) / box.width, 0, 0.9999), y = clamp((e.clientY - box.top) / box.height, 0, 0.9999);
-  state.pointer = [x, y];
-  if (state.mode === 1) draw();
-  const [best, sure] = bestAt(state.prob, (Math.floor(y * H) * W + Math.floor(x * W)) * 4), tag = $("tag");
-  tag.hidden = e.pointerType === "touch" || e.buttons > 0 || !state.sweep;
-  tag.textContent = `${["Road", "Lane line", "Vehicle or person", "Your own car", "Not road"][best]}, ${Math.round(sure * 100)}% sure`;
-  if (tag.hidden) return;
-  const left = x * box.width + 16, top = y * box.height + 16;
-  tag.style.translate = `${left + tag.offsetWidth > box.width ? left - tag.offsetWidth - 32 : left}px ${top + tag.offsetHeight > box.height ? top - tag.offsetHeight - 32 : top}px`;
-};
-$("stage").onpointerleave = () => { $("tag").hidden = true; };
+new ResizeObserver(drawPins).observe($("stage"));
+new IntersectionObserver(([e], me) => { if (e.isIntersecting) { $("panes").classList.remove("stacked"); me.disconnect(); } }, { threshold: 0.35 }).observe($("panes"));
+if (!calm) $("panes").classList.add("stacked");
 
 /* Files: drop anywhere, choose, or paste */
 let depth = 0;
@@ -445,77 +424,41 @@ document.querySelectorAll(".pick").forEach((b) => { b.onclick = () => $("file").
 $("file").onchange = (e) => { openFile(e.target.files[0]); e.target.value = ""; };
 
 function steer(e) {
-  if (e.pointerType === "touch") return;
-  night.aim = [e.clientX / innerWidth, (e.clientY + scrollY) / $("road").clientHeight];
+  if (e.pointerType === "touch" || !night.deep) return;
+  night.aim = clamp(e.clientX / innerWidth, 0, 1);
   wakeNight();
 }
 document.querySelector(".hero").addEventListener("pointermove", steer);
 addEventListener("scroll", wakeNight, { passive: true });
-addEventListener("resize", () => { wakeNight(); if (state.source) draw(); drawChart(); });
+addEventListener("resize", wakeNight);
 
 /* ---------- Scores ---------- */
 
 $("examples").append(...EXAMPLES.map((example) => {
   const b = document.createElement("button");
   b.dataset.file = example.file;
-  b.title = example.name;
-  b.innerHTML = `<img src="samples/${example.file}.jpg" alt="${example.name}">`;
+  b.innerHTML = `<img src="samples/${example.file}.jpg" alt="">${example.name}`;
   b.onclick = () => openExample(example);
   return b;
 }));
 
-$("table").innerHTML = `<div class="row"><span></span><span>Road</span><span>Lane lines</span><span>Vehicles, people</span></div>`;
+$("table").innerHTML = `<div class="row"><span></span><span>Road</span><span>Lane lines</span><span>Vehicles and people</span></div>`;
 $("table").append(...EXAMPLES.map((example) => {
   const b = document.createElement("button");
   b.className = "row";
-  const bar = (key, c) => `<span class="bar ${c} ${example.file === "night-rain" && key === "lane" ? "worst" : ""}"><b style="--v:${example[key] * 100}%"></b><em>${example[key].toFixed(2)}</em></span>`;
-  b.innerHTML = `<span><img src="samples/${example.file}.jpg" alt=""><strong>${example.name}</strong><small>${example.photos.toLocaleString("en")} photos</small></span>${bar("road", "road")}${bar("lane", "lane")}${bar("movable", "car")}`;
+  const bar = (key, c) => `<span class="bar ${c} ${example.file === "night-rain" && key === "lane" ? "worst" : ""}"><b style="--v:${example[key] * 100}%"></b><em>${Math.round(example[key] * 100)}%</em></span>`;
+  b.innerHTML = `<span><img src="samples/${example.file}.jpg" alt=""><strong>${example.name}</strong><small>Checked on ${example.photos.toLocaleString("en")} photos</small></span>${bar("road", "road")}${bar("lane", "lane")}${bar("movable", "car")}`;
   b.onclick = () => { openExample(example); $("tool").scrollIntoView(); };
   return b;
 }));
 
-// docs/results/*.json, tunnel_shock_stops, from -4 to 3 stops
-const SHOCK = {
-  road: [[0.9195, 0.9324, 0.9391, 0.9426, 0.9445, 0.944, 0.9419, 0.9369], [0.8506, 0.9002, 0.9258, 0.9363, 0.9463, 0.9431, 0.9388, 0.924]],
-  lane: [[0.5773, 0.6234, 0.6496, 0.6656, 0.6763, 0.6773, 0.6725, 0.643], [0.484, 0.5818, 0.637, 0.6671, 0.6849, 0.6813, 0.6696, 0.6231]],
-  movable: [[0.8328, 0.8651, 0.8782, 0.8854, 0.8897, 0.888, 0.8811, 0.8645], [0.6471, 0.7881, 0.8386, 0.8663, 0.8909, 0.8835, 0.8743, 0.8407]],
-};
-let shock = "movable";
-function drawChart() {
-  const svg = $("chart"), w = svg.clientWidth, h = svg.clientHeight;
-  const [final, first] = SHOCK[shock], colour = COLOURS[["road", "lane", "movable"].indexOf(shock)];
-  const low = Math.floor(Math.min(...first) * 10) / 10, high = Math.ceil(Math.max(...final) * 10) / 10;
-  const x = (s) => 44 + ((s + 4) / 7) * (w - 56), y = (v) => 24 + ((high - v) / (high - low)) * (h - 64);
-  const at = (list, s) => { const i = Math.min(6, Math.floor(s + 4)); return list[i] + (list[i + 1] - list[i]) * (s + 4 - i); };
-  const line = (list) => list.map((v, i) => `${i ? "L" : "M"}${x(i - 4)} ${y(v)}`).join("");
-  const s = state.air.light;
-  let out = "";
-  for (let v = low; v < high + 0.01; v += (high - low) > 0.25 ? 0.1 : 0.05) out += `<path d="M44 ${y(v)}H${w - 12}" stroke="#ffffff1c"/><text x="0" y="${y(v) + 5}">${v.toFixed(2)}</text>`;
-  for (const [t, name, anchor] of [[-4, "16x darker", "start"], [0, "As filmed", "middle"], [3, "8x brighter", "end"]]) out += `<text x="${x(t)}" y="${h - 8}" text-anchor="${anchor}">${name}</text>`;
-  out += `<path d="M${x(s)} 24V${h - 40}" stroke="#ffffff66"/>`;
-  out += `<path d="${line(first)}" fill="none" stroke="#a8a6a2" stroke-width="2" stroke-dasharray="6 5"/><path d="${line(final)}" fill="none" stroke="${colour}" stroke-width="3" stroke-linejoin="round"/>`;
-  out += `<circle cx="${x(s)}" cy="${y(at(first, s))}" r="6" fill="#a8a6a2" stroke="#343434" stroke-width="2"/><circle cx="${x(s)}" cy="${y(at(final, s))}" r="7" fill="${colour}" stroke="#343434" stroke-width="2"/>`;
-  out += `<text class="end" x="${x(-3.9)}" y="${y(at(final, -3.4)) - 16}">Final</text><text x="${x(-3.55)}" y="${y(at(first, -3.6)) + 26}">First model</text>`;
-  svg.innerHTML = out;
-  $("shockText").textContent = `${$("lightText").textContent}: the final model scores ${at(final, s).toFixed(2)}, and the first model scores ${at(first, s).toFixed(2)}.`;
-}
-$("shockClass").onchange = (e) => { shock = e.target.value; drawChart(); };
-$("chart").onpointermove = (e) => {
-  const box = $("chart").getBoundingClientRect();
-  $("light").value = ((e.clientX - box.left - 44) / (box.width - 56)) * 7 - 4;
-  if (+$("light").value !== state.air.light) $("light").dispatchEvent(new Event("input"));
-};
-
 /* ---------- Start ---------- */
 
-drawChart();
 try {
-  stage = painter($("view"), STAGE, ["photo", "clean", "prob", "other"]);
+  stage = painter($("view"), STAGE, ["photo", "clean", "prob"]);
   lab = painter($("lab"), LAB, ["photo", "clean"]);
-  scene = roadScene($("scene"), calm, markView);
   openNight().catch(() => {}); // the photo stays as the background
   openExample(EXAMPLES[0]);
-  fetch("/models").then((r) => r.json()).then((names) => { $("left").hidden = names.length < 2; });
 } catch (error) {
   console.error(error);
   say("This browser cannot draw the page. Open it in a current version of Chrome, Edge or Firefox.");
