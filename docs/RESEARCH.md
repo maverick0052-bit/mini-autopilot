@@ -45,6 +45,8 @@ This overlap did not make our scores clearly too high. The baseline has a mean I
 
 The files contain photos and masks only. Thus nobody can read a rain or tunnel score from them directly. The clock time in the file name does not solve this: among photos with an hour from 9 to 16, 471 of 4,104 have brightness below 60 out of 255, and many of those that we looked at show real night. Some devices probably recorded another time zone.
 
+We labeled the 1,951 photos from the new cameras: `docs/labels.csv` gives the condition of each photo. 131 show rain or a wet road, 467 show night (some show both), and 32 show a tunnel or underpass. An AI model made these labels and no person checked them. The scores are in the README.
+
 ### 3. Tunnel mouths are not a test condition in the main bad-weather dataset. Status: Supported for ACDC, Unconfirmed in general
 
 ACDC has fog, night, rain and snow. A tunnel mouth is different: the light changes suddenly, and the camera needs time to adapt. Our searches found many studies of human drivers at tunnel mouths, but no public segmentation benchmark for them.
@@ -59,12 +61,12 @@ The method exists (see the table). We did not find it used for "is this pixel sa
 |---|---|---|
 | **New-camera split** | Keeps all photos from 20% of the devices out of training. We score known and new cameras with the same model. | Built |
 | **Light-shock test** | Changes the light of a labeled photo by -4 to +3 stops, as at a tunnel mouth. The road does not move, so the old mask stays correct and no new labels are necessary. | Built |
-| **Condition scorecard** | Gives a score for each condition, never only one average. Each score has a 95% range from resampling whole cameras. | Bright and dark built. Rain and tunnel need labels. |
+| **Condition scorecard** | Gives a score for each condition, never only one average. Each score has a 95% range from resampling whole cameras. | Built |
 | **Trust light** | Shows green, yellow or red on the video, with a limit set for each condition on separate cameras. | Planned |
 | **Two-camera view** | comma10k `imgs2` has normal and fisheye photos of the same moment. They can be a small, free version of Tesla's camera stitching. | Planned |
 
 ## Limits
 
-- The light-shock test is synthetic. The paper in the table warns that synthetic tests can miss real failures. Check the result against real tunnel photos before you trust it.
+- The light-shock test is synthetic. The paper in the table warns that synthetic tests can miss real failures. On 32 real tunnel photos, training with light changes gives no proven gain: road changes by +0.013, with a 95% range of -0.003 to 0.030.
 - "Dark" means brightness below 40 out of 255. It is almost always night, but it also contains a few underpasses.
 - Known and new cameras can also differ in scene difficulty. This can hide or create a small difference in score.

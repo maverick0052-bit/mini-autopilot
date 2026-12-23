@@ -20,6 +20,7 @@ This is a learning project. Do not use it to control a car.
 | Train | `python -m autopilot.train --out runs/baseline` |
 | Train with sudden light changes | `python -m autopilot.train --out runs/exposure --exposure-aug` |
 | Score | `python -m autopilot.evaluate --run runs/baseline` |
+| Compare two scored models | `python -m autopilot.compare runs/baseline runs/exposure` |
 | Paint a video | `python -m autopilot.paint my_drive.mp4 --run runs/baseline --show` |
 
 If training stops, run the same command again. It continues from the last finished epoch.
@@ -41,6 +42,23 @@ Two models use the same settings: a U-Net with an EfficientNet-B0 encoder, 512 x
 | New cameras, dark photos | 344 / 79 | baseline | 0.855 | 0.92 (0.91 to 0.93) | 0.71 (0.68 to 0.73) | 0.71 (0.63 to 0.77) |
 | New cameras, dark photos | 344 / 79 | exposure | 0.856 | 0.92 (0.90 to 0.92) | 0.70 (0.67 to 0.72) | 0.72 (0.66 to 0.77) |
 
+**Rain, night and tunnels.** We labeled each photo from the new cameras. The table uses the same two models.
+
+| Condition | Photos / cameras | Model | Mean IoU | Road | Lane lines | Vehicles and people |
+|---|---|---|---|---|---|---|
+| Day, dry | 1326 / 151 | baseline | 0.893 | 0.94 (0.94 to 0.95) | 0.69 (0.66 to 0.70) | 0.87 (0.86 to 0.88) |
+| Day, dry | 1326 / 151 | exposure | 0.890 | 0.94 (0.94 to 0.95) | 0.67 (0.65 to 0.69) | 0.87 (0.86 to 0.88) |
+| Day, rain or wet road | 86 / 59 | baseline | 0.860 | 0.92 (0.91 to 0.93) | 0.63 (0.57 to 0.68) | 0.81 (0.76 to 0.86) |
+| Day, rain or wet road | 86 / 59 | exposure | 0.851 | 0.91 (0.89 to 0.93) | 0.61 (0.56 to 0.66) | 0.79 (0.73 to 0.85) |
+| Night, dry | 407 / 93 | baseline | 0.869 | 0.92 (0.91 to 0.93) | 0.70 (0.68 to 0.73) | 0.78 (0.72 to 0.81) |
+| Night, dry | 407 / 93 | exposure | 0.866 | 0.92 (0.91 to 0.93) | 0.70 (0.67 to 0.72) | 0.77 (0.72 to 0.80) |
+| Night, rain or wet road | 45 / 29 | baseline | 0.830 | 0.88 (0.85 to 0.90) | 0.53 (0.44 to 0.61) | 0.81 (0.72 to 0.87) |
+| Night, rain or wet road | 45 / 29 | exposure | 0.834 | 0.88 (0.86 to 0.90) | 0.54 (0.46 to 0.62) | 0.81 (0.73 to 0.86) |
+| Tunnel or underpass | 32 / 23 | baseline | 0.875 | 0.90 (0.86 to 0.93) | 0.66 (0.59 to 0.71) | 0.87 (0.80 to 0.90) |
+| Tunnel or underpass | 32 / 23 | exposure | 0.881 | 0.91 (0.88 to 0.93) | 0.66 (0.60 to 0.71) | 0.87 (0.81 to 0.90) |
+
+"Day, dry" is every other photo by day, so it also has clouds, fog, snow and dusk. The photos with an unclear condition (37) and in a garage (18) are not in the table.
+
 **Light-shock test.** This test makes 300 bright photos from new cameras darker or brighter by computer. One stop is two times more or less light. Each cell shows `baseline` → `exposure`.
 
 | Stops | Road | Lane lines | Vehicles and people |
@@ -60,11 +78,14 @@ What this shows:
 
 - New cameras score almost the same as known cameras.
 - Lane lines are the weakest class. Vehicles and people are much harder to find in dark photos.
-- Training with light changes helps a lot in simulated sudden darkness. On normal photos, the two models are not clearly different.
+- Rain at night is the hardest condition, mostly for lane lines: 0.53, against 0.69 by day on a dry road (`baseline`).
+- Training with light changes helps a lot in simulated sudden darkness. In real tunnels the gain is not proven: road changes by +0.013, with a range of -0.003 to 0.030.
+- On the same photos, the `exposure` model is slightly worse on lane lines: -0.010, with a range of -0.014 to -0.007. The other classes show no clear change.
 
 Limits:
 
-- Rain and real tunnels are not measured. comma10k has no labels for them.
+- An AI model labeled the conditions ([docs/labels.csv](docs/labels.csv)). A second look at 96 photos, by the same model, agreed on all but one (wet or dry). No person checked the labels.
+- There are only 45 photos of rain at night and 32 of tunnels or underpasses, so those ranges are wide. Most tunnel photos show a short underpass, not a long tunnel.
 - "Dark" means a mean brightness below 40 of 255, which is mostly night.
 - Each model was trained one time. Small differences can be chance.
 - The `exposure` run stopped after epoch 17 and continued later.
