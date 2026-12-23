@@ -139,7 +139,9 @@ const weather = () => ({ light: state.air === "dark" ? -5 * state.amount : 0, fo
 function draw() { stage.draw({ ...weather(), show: state.show, size: [full.width, full.height], split: state.split }); }
 function drawPins() { if (state.deep) pin($("pins"), state.deep, (u, v) => [u, v], (k, x, y) => state.show[k] && (x - state.split) * $("pins").clientWidth > 72 && y < 0.88); }
 
-const say = (text) => { if ($("status").textContent !== text) $("status").textContent = text; };
+let held = 0; // a message stays for 5 seconds before the next painted frame can replace it
+const write = (text) => { if ($("status").textContent !== text) $("status").textContent = text; };
+const say = (text) => { held = performance.now() + 5000; write(text); };
 const complain = (error) => say(error instanceof TypeError ? "The program does not answer. Close its black window, then open start_page again." : error.message);
 
 /** Take the current frame, ask the model, and show the frame and its answer together. */
@@ -173,7 +175,7 @@ async function run(first = false) {
       if (isVideo()) state.doubt[Math.min(BARS - 1, Math.floor((time / (video.duration || 1)) * BARS))] = { unsure: state.unsure, time };
       const took = performance.now() - began;
       state.rate = state.rate ? state.rate * 0.9 + took * 0.1 : took;
-      if (!state.saving) say(running() ? `${Math.round(1000 / state.rate)} pictures painted each second` : "Drag the line across the picture");
+      if (!state.saving && performance.now() > held) write(running() ? `${Math.round(1000 / state.rate)} pictures painted each second` : "Drag the line across the picture");
       if (first && !calm) wipe(); else { draw(); drawPins(); }
       if (!running()) drawPanes();
     }
@@ -280,6 +282,8 @@ function show(source, width, height, name, title) {
 
 function begin() {
   if (recorder) recorder.stop();
+  held = 0;
+  state.saving = false;
   video.pause();
   if (video.src) { URL.revokeObjectURL(video.src); video.removeAttribute("src"); video.load(); }
   return ++state.load;
@@ -370,30 +374,54 @@ function download(blob, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
-$("save").onclick = () => {
+/** The browser leaves the length out of a WebM file. Without it, players cannot show the length, so add it to the Info part. */
+async function withLength(blob, ms) {
+  const b = new Uint8Array(await blob.slice(0, 1024).arrayBuffer());
+  const at = b.findIndex((_, i) => b[i] === 0x15 && b[i + 1] === 0x49 && b[i + 2] === 0xa9 && b[i + 3] === 0x66) + 4;
+  if (at < 4) return blob;
+  const bytes = Math.clz32(b[at]) - 23; // the size field gives its own length in its first bits
+  let size = b[at] & (0xff >> bytes);
+  for (let i = 1; i < bytes; i++) size = size * 256 + b[at + i];
+  const add = new DataView(new ArrayBuffer(19));
+  add.setUint32(0, 0x01000000);
+  add.setUint32(4, size + 11);
+  add.setUint16(8, 0x4489);
+  add.setUint8(10, 0x88);
+  add.setFloat64(11, ms);
+  return new Blob([blob.slice(0, at), add, blob.slice(at + bytes)], { type: blob.type });
+}
+$("save").onclick = async () => {
   if (!isVideo()) { draw(); return $("view").toBlob((blob) => download(blob, `${state.name}_painted.png`)); }
   if (recorder) return recorder.stop();
-  const parts = [], name = state.name;
+  if (state.saving) return;
+  const parts = [], name = state.name, load = state.load, finish = () => recorder?.stop();
+  let began;
+  state.saving = true;
+  say("Saving. Keep this tab open until the video ends.");
+  // Paint the first frame before the recording starts.
+  video.pause();
+  if (video.currentTime) await new Promise((ready) => { video.addEventListener("seeked", ready, { once: true }); video.currentTime = 0; setTimeout(ready, 3000); });
+  while (state.busy || state.again) await new Promise(requestAnimationFrame);
+  if (load === state.load) await run();
+  if (load !== state.load) return;
   recorder = new MediaRecorder($("view").captureStream(30), { videoBitsPerSecond: 12e6 });
-  const finish = () => recorder?.stop();
   recorder.ondataavailable = (e) => parts.push(e.data);
-  recorder.onstop = () => {
-    download(new Blob(parts, { type: recorder.mimeType }), `${name}_painted.${recorder.mimeType.includes("mp4") ? "mp4" : "webm"}`);
+  recorder.onstart = () => { began = performance.now(); };
+  recorder.onstop = async () => {
+    const ms = performance.now() - began, type = recorder.mimeType, blob = new Blob(parts, { type }), webm = !type.includes("mp4");
     recorder = null;
     state.saving = false;
     video.loop = true;
     video.removeEventListener("ended", finish);
     $("save").textContent = isVideo() ? "Save video" : "Save picture";
     $("play").textContent = video.paused ? "Play" : "Pause";
+    download(webm ? await withLength(blob, ms) : blob, `${name}_painted.${webm ? "webm" : "mp4"}`);
     say("Saved in your Downloads folder");
   };
-  state.saving = true;
   video.loop = false;
-  video.currentTime = 0;
   video.addEventListener("ended", finish);
   recorder.start(1000);
   $("save").textContent = "Stop and save";
-  say("Saving. Keep this tab open until the video ends.");
   play();
 };
 
