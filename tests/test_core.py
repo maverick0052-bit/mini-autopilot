@@ -1,12 +1,19 @@
 import csv
+import threading
+import urllib.error
+import urllib.request
 
 import numpy as np
+import pytest
+import torch
 
 from autopilot.compare import change
 from autopilot.data import PALETTE, change_exposure, device_of, hour_of, mask_to_classes, split_of
 from autopilot.demo import choose
 from autopilot.evaluate import LABELS, condition_groups, confusion, iou
+from autopilot.model import UNet
 from autopilot.train import HARD, photo_weights
+from autopilot.web import FRAME, serve
 
 NAME = "0003_97a4ec76e41e8853_2018-09-29--22-46-37_5_585.png"
 
@@ -79,3 +86,24 @@ def test_demo_shows_failures():
     picks = choose(names, matrices, 2, np.random.default_rng(0))
     assert len(picks) == len({i for i, _ in picks}) == 12
     assert (7, "failure, road score 0.00") in picks
+
+
+def test_page_paints_a_frame(tmp_path):
+    model = UNet(pretrained=False)
+    (tmp_path / "exposure").mkdir()
+    torch.save({"encoder": "efficientnet_b0", "model": model.state_dict()}, tmp_path / "exposure" / "last.pt")
+    server = serve(tmp_path, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        assert b"mini-autopilot" in urllib.request.urlopen(url).read()
+        assert urllib.request.urlopen(url + "/models").read() == b'["exposure"]'
+        frame = np.random.default_rng(0).integers(0, 255, FRAME, np.uint8).tobytes()
+        answer = np.frombuffer(urllib.request.urlopen(f"{url}/paint?model=exposure", frame).read(), np.uint8)
+        assert len(answer) == FRAME and answer.reshape(-1, 4).sum(1, dtype=int).max() <= 257  # rounding
+        for path, body in (("/paint?model=baseline", frame), ("/paint?model=exposure", b"short"), ("/other", frame)):
+            with pytest.raises((urllib.error.HTTPError, ConnectionError, urllib.error.URLError)):
+                urllib.request.urlopen(url + path, body)
+    finally:
+        server.shutdown()
+        server.server_close()

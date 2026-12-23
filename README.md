@@ -12,6 +12,23 @@ This is a learning project. Do not use it to control a car.
 4. Install the other packages: `pip install -r requirements.txt`
 5. Get the photos (about 7 GB): `git clone --depth 1 https://github.com/commaai/comma10k data/comma10k`
 
+## The page
+
+Drop a dashcam photo or video on a page and see it painted. The page runs on your computer, and your files stay on it.
+
+1. Train the `exposure` model first (see "Use"). To compare both models on the page, train `baseline` too.
+2. On Windows, open `start_page.bat`. On other systems, run `python -m autopilot.web`.
+3. Drop a photo or a video on the page.
+
+![The page with a painted tunnel photo](docs/results/page.png)
+
+- **View:** split the picture into original and painted, or light it with the pointer.
+- **Where it is unsure:** stripes show each pixel with a probability below 80% for its class.
+- **Light:** make the photo up to 16 times darker or 8 times brighter, and the model paints it again.
+- **From above:** an estimate. It uses a flat road and the lens and height of the comma10k cameras.
+
+A video plays in real time, so the page can skip frames. To paint each frame, use `autopilot.paint`.
+
 ## Use
 
 | Step | Command |
@@ -23,6 +40,7 @@ This is a learning project. Do not use it to control a car.
 | Score | `python -m autopilot.evaluate --run runs/baseline` |
 | Compare two scored models | `python -m autopilot.compare runs/baseline runs/exposure` |
 | Paint a video | `python -m autopilot.paint my_drive.mp4 --show` |
+| Open the drag-and-drop page | `python -m autopilot.web` |
 | Make a before-and-after video from test photos | `python -m autopilot.demo` |
 
 `paint` and `demo` use the model in `runs/exposure`, so train that model first. `demo` also needs its scores. The video shows random test photos for each condition, and then the photos with the lowest road score. Cover number plates and faces before you share it.
