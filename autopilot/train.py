@@ -1,15 +1,25 @@
 """Train. Run the same command again after a stop: training continues from the last finished epoch."""
 import argparse
+import csv
 import json
 import time
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from .data import Comma10k, list_images
 from .model import UNet
+
+HARD = Path(__file__).parents[1] / "docs" / "hard_train.csv"
+
+
+def photo_weights(names):
+    """How often to show each photo: dark 2 times, wet 3 times, dark and wet 6 times as often as the others."""
+    with open(HARD, newline="") as f:
+        hard = {r["name"]: r["condition"].split() for r in csv.DictReader(f)}
+    return [(2 if "dark" in hard.get(n, ()) else 1) * (3 if "wet" in hard.get(n, ()) else 1) for n in names]
 
 
 def main():
@@ -22,15 +32,20 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--limit", type=int, help="use only the first N photos (quick test)")
     p.add_argument("--exposure-aug", action="store_true", help="also train on photos with a sudden light change")
+    p.add_argument("--more-hard", action="store_true", help="show dark and wet photos more often")
+    p.add_argument("--seed", type=int, default=0, help="use a new number to see how much the score changes by chance")
     p.add_argument("--weights-file", help="local ImageNet weights, if the download is blocked")
     a = p.parse_args()
 
-    torch.manual_seed(0)
+    torch.manual_seed(a.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     names = list_images(a.data, "train")[: a.limit]
-    loader = DataLoader(Comma10k(a.data, names, train=True, exposure_aug=a.exposure_aug), a.batch, shuffle=True,
+    # An epoch keeps the same length, so each model gets the same number of training steps.
+    sampler = WeightedRandomSampler(photo_weights(names), len(names)) if a.more_hard else None
+    loader = DataLoader(Comma10k(a.data, names, train=True, exposure_aug=a.exposure_aug), a.batch,
+                        shuffle=sampler is None, sampler=sampler,
                         num_workers=a.workers, drop_last=True, pin_memory=device == "cuda", persistent_workers=a.workers > 0)
     last = out / "last.pt"
     saved = torch.load(last, map_location=device, weights_only=True) if last.exists() else None
@@ -48,7 +63,7 @@ def main():
     print(f"{len(names)} photos, device {device}, start at epoch {start + 1} of {a.epochs}", flush=True)
 
     for epoch in range(start, a.epochs):
-        torch.manual_seed(epoch)  # a resumed run gets a new photo order, not the order of epoch 1
+        torch.manual_seed(a.seed * 1000 + epoch)  # a resumed run gets a new photo order, not the order of epoch 1
         model.train()
         total, began = 0.0, time.time()
         for image, mask, _ in loader:
@@ -72,7 +87,7 @@ def main():
 
 
 def run_settings(a):
-    return {k: getattr(a, k) for k in ("epochs", "batch", "lr", "limit", "exposure_aug")}
+    return {k: getattr(a, k) for k in ("epochs", "batch", "lr", "limit", "exposure_aug", "more_hard", "seed")}
 
 
 if __name__ == "__main__":

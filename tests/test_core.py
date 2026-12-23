@@ -5,6 +5,7 @@ import numpy as np
 from autopilot.compare import change
 from autopilot.data import PALETTE, change_exposure, device_of, hour_of, mask_to_classes, split_of
 from autopilot.evaluate import LABELS, condition_groups, confusion, iou
+from autopilot.train import HARD, photo_weights
 
 NAME = "0003_97a4ec76e41e8853_2018-09-29--22-46-37_5_585.png"
 
@@ -58,3 +59,11 @@ def test_change_between_models():
     bad = good + 1
     assert set(change(good, good, names)["iou_change"]["road"]) == {0.0}
     assert change(bad, good, names)["iou_change"]["road"][1] > 0
+
+
+def test_hard_photos_are_training_photos():
+    with open(HARD, newline="") as f:
+        hard = {r["name"]: r["condition"] for r in csv.DictReader(f)}
+    assert {split_of(n) for n in hard} == {"train"}
+    names = [next(n for n, c in hard.items() if c == want) for want in ("dark", "wet", "dark wet")]
+    assert photo_weights([*names, NAME]) == [2, 3, 6, 1]
