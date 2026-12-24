@@ -67,6 +67,12 @@ class Handler(SimpleHTTPRequestHandler):
             result = probabilities(self.models.get(name), self.models.device, frame)
         self.reply(200, result, "application/octet-stream")
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:
+            pass  # the browser closed the page during a frame
+
     def log_message(self, *args):
         pass  # one line for each video frame is noise
 

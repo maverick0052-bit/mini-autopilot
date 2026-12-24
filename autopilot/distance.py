@@ -9,7 +9,7 @@ import torch
 
 from .data import CLASSES, SIZE
 from .model import load
-from .paint import MOVABLE, classify, paint
+from .paint import MOVABLE, classify, paint, video_writer
 
 LANE = CLASSES.index("lane")
 HALF_PATH = 0.9  # metres to each side of the camera: about the width of a car
@@ -20,13 +20,14 @@ NEAR, FAR = 10, 45  # metres; outside these limits the error is too large to sho
 MIN_CROSSINGS = 20
 
 # In pixels of the class map, except height: metres from the road to the camera.
-Camera = namedtuple("Camera", "focal height horizon centre")
+# The class map is always 4:3, so stretch says how much taller a wide video becomes (16:9 video: 1.33).
+Camera = namedtuple("Camera", "focal height horizon centre stretch", defaults=[1])
 
 
 def distance_ahead(classes, camera):
     """Metres to the nearest vehicle or person in the path straight ahead, and its lowest row. None if there is none."""
-    for row in range(classes.shape[0] - 1, int(camera.horizon), -1):
-        metres = camera.focal * (camera.height - BUMPER) / (row + 0.5 - camera.horizon)
+    for row in range(classes.shape[0] - 1, max(int(camera.horizon), -1), -1):
+        metres = camera.focal * camera.stretch * (camera.height - BUMPER) / (row + 0.5 - camera.horizon)
         if metres > FARTHEST:
             break
         half = camera.focal * HALF_PATH / metres
@@ -83,6 +84,9 @@ def camera_options(out):
 
 
 def find_camera(a, model, device):
+    first = next(frames(a.video), None)
+    if first is None:
+        raise SystemExit(f"No frames in {a.video}")
     if a.horizon is None:
         found = [p for i, f in enumerate(frames(a.video)) if i % 10 == 0 for p in crossings(classify(model, device, f))]
         if len(found) < MIN_CROSSINGS:
@@ -91,16 +95,17 @@ def find_camera(a, model, device):
         print(f"Horizon at {horizon / SIZE[1]:.2f} of the frame height. If this looks wrong, use --horizon.")
     else:
         horizon, centre = a.horizon * SIZE[1], SIZE[0] / 2
-    return Camera(SIZE[0] / 2 / np.tan(np.radians(a.fov / 2)), a.height, horizon, centre)
+    return Camera(SIZE[0] / 2 / np.tan(np.radians(a.fov / 2)), a.height, horizon, centre,
+                  first.shape[1] / first.shape[0] * SIZE[1] / SIZE[0])
 
 
 def save_video(a, draw):
     """Write the video again, with each frame changed by `draw`."""
-    source = cv2.VideoCapture(a.video)
-    rate, size = source.get(cv2.CAP_PROP_FPS) or 20, (int(source.get(3)), int(source.get(4)))
-    writer = cv2.VideoWriter(a.out, cv2.VideoWriter_fourcc(*"mp4v"), rate, size)
+    rate, writer = cv2.VideoCapture(a.video).get(cv2.CAP_PROP_FPS) or 20, None
     for frame in frames(a.video):
-        writer.write(draw(frame))
+        drawn = draw(frame)
+        writer = writer or video_writer(a.out, rate, drawn)
+        writer.write(drawn)
     writer.release()
     print(f"Saved to {a.out}")
 

@@ -8,8 +8,10 @@ const sheet = () => Object.assign(document.createElement("canvas"), { width: W, 
 const small = sheet(), rough = sheet(); // the frame for the model: as filmed, and with light, fog and rain
 small.imageSmoothingQuality = "high";
 
+let model; // the best model that the server has
 /** Send one frame to the model. The answer has four bytes for each pixel: how sure it is of each class. */
-async function ask(frame, model) {
+async function ask(frame) {
+  model ??= (await (await fetch("/models")).json())[0];
   const answer = await fetch(`/paint?model=${model}`, { method: "POST", body: frame });
   if (!answer.ok) throw new Error(await answer.text());
   return new Uint8Array(await answer.arrayBuffer());
@@ -107,7 +109,7 @@ async function openNight() {
   const own = sheet();
   own.imageSmoothingQuality = "high";
   own.drawImage(image, 0, 0, W, H);
-  const prob = await ask(own.getImageData(0, 0, W, H).data, "exposure");
+  const prob = await ask(own.getImageData(0, 0, W, H).data);
   night.paint.image("prob", prob);
   night.deep = depths(prob);
   night.aim = innerWidth < innerHeight ? 0 : 0.4;
@@ -160,7 +162,7 @@ async function run(first = false) {
       lab.draw(weather());
       rough.drawImage($("lab"), 0, 0);
     }
-    const prob = await ask((bad ? rough : small).getImageData(0, 0, W, H).data, "exposure");
+    const prob = await ask((bad ? rough : small).getImageData(0, 0, W, H).data);
     if (load === state.load) {
       state.prob = prob;
       state.deep = depths(prob);

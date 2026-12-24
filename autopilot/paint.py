@@ -33,6 +33,14 @@ def paint(frame_bgr, classes):
     return np.where(colour.any(-1, keepdims=True), mixed, frame_bgr)
 
 
+def video_writer(path, rate, frame):
+    """OpenCV gives no error when it cannot write, so check it. The size comes from a real frame."""
+    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), rate, frame.shape[1::-1])
+    if not writer.isOpened():
+        raise SystemExit(f"Cannot write {path}. Check that the folder exists.")
+    return writer
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("video")
@@ -46,24 +54,24 @@ def main():
     video = cv2.VideoCapture(a.video)
     if not video.isOpened():
         raise SystemExit(f"Cannot open video {a.video}")
-    size = int(video.get(3)), int(video.get(4))
     out = a.out or str(Path(a.video).with_name(Path(a.video).stem + "_painted.mp4"))
-    writer = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), video.get(cv2.CAP_PROP_FPS) or 20, size)
+    writer = None
     frames, began = 0, time.time()
     while True:
         ok, frame = video.read()
         if not ok:
             break
         painted = paint(frame, classify(model, device, frame, a.more_vehicles))
+        writer = writer or video_writer(out, video.get(cv2.CAP_PROP_FPS) or 20, painted)
         writer.write(painted)
         frames += 1
         if a.show:
             cv2.imshow("mini-autopilot (press q to stop)", painted)
             if cv2.waitKey(1) == ord("q"):
                 break
-    writer.release()
     if not frames:
         raise SystemExit(f"No frames in {a.video}")
+    writer.release()
     print(f"{frames} frames, {frames / (time.time() - began):.1f} frames per second, saved to {out}")
 
 

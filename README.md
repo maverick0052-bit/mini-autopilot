@@ -16,7 +16,7 @@ This is a learning project. Do not use it to control a car.
 
 Drop a dashcam photo or video on a page and see it painted. The page runs on your computer, and your files stay on it.
 
-1. Train the `exposure` model first (see "Use"). To compare both models on the page, train `baseline` too.
+1. Train the `exposure` model first (see "Use"). If you have only `baseline`, the page uses that model.
 2. On Windows, open `start_page.bat`. On other systems, run `python -m autopilot.web`.
 3. Drop a photo or a video on the page.
 

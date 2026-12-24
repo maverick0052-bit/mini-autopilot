@@ -47,7 +47,8 @@ def condition_groups(names):
     """One condition for each photo, so that rain by day and rain at night stay apart. Unclear photos get none."""
     with open(LABELS, newline="") as f:
         labels = {r["name"]: r["condition"] for r in csv.DictReader(f)}
-    found = np.array(["tunnel" if "tunnel" in labels[n] else labels[n] for n in names])
+    found = [labels.get(n, "") for n in names]  # comma10k can have newer photos without a label
+    found = np.array(["tunnel" if "tunnel" in c else c for c in found])
     return {g: found == g for g in ("clear day", "rain", "night", "night rain", "tunnel")}
 
 

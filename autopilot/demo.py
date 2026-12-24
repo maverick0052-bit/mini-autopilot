@@ -9,7 +9,7 @@ import torch
 from .data import CLASSES
 from .evaluate import condition_groups, iou
 from .model import load
-from .paint import classify, paint
+from .paint import classify, paint, video_writer
 
 SECONDS, FPS, W, H, BAR = 3, 20, 640, 480, 60
 
@@ -43,7 +43,7 @@ def main():
     model = load(Path(a.run) / "last.pt", device)
     scored = np.load(Path(a.run) / "photos.npz")
     names = scored["names"]
-    writer = cv2.VideoWriter(a.out, cv2.VideoWriter_fourcc(*"mp4v"), FPS, (2 * W, H + BAR))
+    writer = video_writer(a.out, FPS, np.zeros((H + BAR, 2 * W, 3), np.uint8))
     for i, label in choose(names, scored["matrices"], a.each, np.random.default_rng(0)):
         photo = cv2.imread(str(Path(a.data) / "imgs" / names[i]))
         if photo is None:

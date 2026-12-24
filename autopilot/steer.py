@@ -53,8 +53,9 @@ def path_ahead(classes, camera):
 
     Lane lines and road edges have the same shape and different positions, so one fit uses all of them.
     """
-    far, near = (camera.horizon + camera.focal * camera.height / m - 0.5 for m in (FARTHEST, CLOSEST))
-    first, last = int(np.ceil(far)), min(int(near), classes.shape[0] - 1)
+    down = camera.focal * camera.stretch * camera.height
+    far, near = (camera.horizon + down / m - 0.5 for m in (FARTHEST, CLOSEST))
+    first, last = max(int(np.ceil(far)), 0), min(int(near), classes.shape[0] - 1)
     centre = int(np.clip(camera.centre, 1, classes.shape[1] - 2))
     found = [(*line, 1.0) for line in lane_lines(classes)]
     found += [(*edge, EDGE_TRUST) for edge in road_edges(classes, centre, first, last)]
@@ -62,7 +63,7 @@ def path_ahead(classes, camera):
     for rows, columns, trust in found:
         use = (rows >= first) & (rows <= last)
         if use.sum() >= 6:
-            z = camera.focal * camera.height / (rows[use] + 0.5 - camera.horizon)
+            z = down / (rows[use] + 0.5 - camera.horizon)
             lines.append((z, (columns[use] + 0.5 - camera.centre) * z / camera.focal, np.full(len(z), trust)))
     if sum(len(z) for z, _, _ in lines) < MIN_ROWS:
         return None
@@ -83,7 +84,7 @@ def draw_path(painted, path, camera):
     height, width = painted.shape[:2]
     z = np.linspace(CLOSEST, DRAWN, 30)
     middle = path[0] * z + path[1] * z**2
-    row = (camera.horizon + camera.focal * camera.height / z) * height / SIZE[1]
+    row = (camera.horizon + camera.focal * camera.stretch * camera.height / z) * height / SIZE[1]
     left, right = ((camera.centre + camera.focal * (middle + side) / z) * width / SIZE[0] for side in (-HALF_PATH, HALF_PATH))
     shape = np.concatenate([np.stack([left, row], 1), np.stack([right, row], 1)[::-1]]).round().astype(np.int32)
     filled = cv2.fillPoly(painted.copy(), [shape], (0, 230, 255))

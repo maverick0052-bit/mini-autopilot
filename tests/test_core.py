@@ -2,6 +2,8 @@ import csv
 import threading
 import urllib.error
 import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -9,9 +11,9 @@ import pytest
 import torch
 
 from autopilot.compare import change
-from autopilot.data import PALETTE, change_exposure, device_of, hour_of, mask_to_classes, split_of
+from autopilot.data import PALETTE, SIZE, change_exposure, device_of, hour_of, mask_to_classes, split_of
 from autopilot.demo import choose
-from autopilot.distance import Camera, crossings, distance_ahead, label
+from autopilot.distance import Camera, crossings, distance_ahead, find_camera, frames, label, save_video
 from autopilot.evaluate import LABELS, condition_groups, confusion, iou
 from autopilot.india import counts, read, teach
 from autopilot.model import UNet
@@ -171,3 +173,65 @@ def test_india_outline_changes_only_missed_road(tmp_path):
     (tmp_path / "labels" / "a.txt").write_text(f"0 {points}\n")
     rgb, outline = read(tmp_path, "a.jpg")
     assert rgb.min() > 150 and outline[200:, :250].all() and not outline[:190].any() and not outline[:, 262:].any()
+
+
+# --- found by the bug review ---
+
+def video(path, width, height, frames=3):
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 20, (width, height))
+    for _ in range(frames):
+        writer.write(np.zeros((height, width, 3), np.uint8))
+    writer.release()
+    return str(path)
+
+
+@pytest.mark.parametrize(("width", "height"), [(1280, 960), (1280, 720)])
+def test_distance_is_correct_for_wide_videos(tmp_path, width, height):
+    """The model gets each video in a 4:3 shape, so a 16:9 video is stretched from top to bottom."""
+    a = SimpleNamespace(video=video(tmp_path / "v.mp4", width, height), horizon=0.5, fov=65, height=1.2)
+    camera = find_camera(a, None, "cpu")
+    lens = width / 2 / np.tan(np.radians(65 / 2))  # in pixels of the video
+    for true in (12, 20, 35):
+        bumper = (height / 2 + lens * (1.2 - 0.2) / true) * SIZE[1] / height
+        classes = np.zeros((384, 512), np.uint8)
+        classes[150 : round(bumper - 0.5) + 1, 200:312] = 3
+        assert np.isclose(distance_ahead(classes, camera)[0], true, rtol=0.05)
+
+
+def test_path_is_correct_for_wide_videos():
+    camera = Camera(focal=400, height=1.2, horizon=180, centre=256, stretch=4 / 3)
+    classes = np.full((384, 512), 2, np.uint8)
+    for row in range(190, 384):  # a straight road, 3.5 m wide, that goes 0.1 m to the right for each metre
+        z = 640 / (row + 0.5 - 180)
+        left, right = (256 + 400 * (side + 0.1 * z) / z for side in (-1.75, 1.75))
+        classes[row, max(round(left), 0) : max(round(right), 0)] = 0
+        for x in (left, right):
+            classes[row, max(round(x) - 2, 0) : max(round(x) + 2, 0)] = 1
+    a, b = path_ahead(classes, camera)
+    assert abs(a * 20 + b * 400 - 2) < 0.3
+
+
+def test_a_horizon_above_the_picture_does_not_wrap_to_the_bottom():
+    camera = Camera(focal=400, height=1.5, horizon=-20, centre=256)
+    classes = np.zeros((384, 512), np.uint8)
+    classes[-1, 250:263] = 3  # too narrow for the path at the lowest row
+    assert distance_ahead(classes, camera) is None
+
+
+def test_a_video_that_cannot_be_written_is_an_error(tmp_path):
+    a = SimpleNamespace(video=video(tmp_path / "v.mp4", 64, 48), out=str(tmp_path / "missing" / "x.mp4"))
+    with pytest.raises(SystemExit, match="Cannot write"):
+        save_video(a, lambda frame: frame)
+    a.out = str(tmp_path / "x.mp4")
+    save_video(a, lambda frame: frame)
+    assert len(list(frames(a.out))) == 3
+
+
+def test_a_photo_without_a_label_is_in_no_condition():
+    assert not any(keep.any() for keep in condition_groups(["9999_a_2018-09-29--22-46-37_5_1.png"]).values())
+
+
+def test_page_works_with_only_the_baseline_model(tmp_path):
+    """The page must ask for a model that the server has."""
+    page = (Path(__file__).parents[1] / "autopilot" / "page" / "app.js").read_text(encoding="utf-8")
+    assert '"/models"' in page and '"exposure"' not in page

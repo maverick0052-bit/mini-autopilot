@@ -47,6 +47,8 @@ def main():
     loader = DataLoader(Comma10k(a.data, names, train=True, exposure_aug=a.exposure_aug), a.batch,
                         shuffle=sampler is None, sampler=sampler,
                         num_workers=a.workers, drop_last=True, pin_memory=device == "cuda", persistent_workers=a.workers > 0)
+    if not len(loader):
+        raise SystemExit(f"{len(names)} photos are too few for one batch of {a.batch}. Use a smaller --batch or a larger --limit.")
     last = out / "last.pt"
     saved = torch.load(last, map_location=device, weights_only=True) if last.exists() else None
     if saved and saved["args"] != run_settings(a):
