@@ -1,0 +1,16 @@
+data/
+runs/*
+*.pt
+*.pth
+*.mp4
+!docs/**/*.png
+__pycache__/
+.venv/
+.env
+.pytest_cache/
+!runs/exposure/
+!runs/india-later/
+runs/exposure/*
+runs/india-later/*
+!runs/exposure/last.pt
+!runs/india-later/last.pt
